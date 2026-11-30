@@ -69,6 +69,10 @@ function global:TP-Usage {
     # the numbers Claude Code last reported (nothing to show before its first run)
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $live = TP-Read "Live"
+    # your own extension (local.ps1, see the end of this file) may know fresher numbers
+    if ($global:TP.HasLocal) {
+        try { $other = TP-LocalUsage $live; if ($other -and (-not $live -or [double]$other.at -gt [double]$live.at)) { $live = $other } } catch { }
+    }
     if (-not $live) { return }
     $five = $live.five; $week = $live.week
     if (-not $five -and -not $week) { return }
@@ -157,3 +161,15 @@ if ((Get-Module PSReadLine).Version -ge [version]"2.1" -and -not [Console]::IsOu
     } -ErrorAction Stop } catch { }
 }
 Remove-Variable e
+
+# Your own additions: a file local.ps1 next to this one is loaded here and is never touched by
+# the installer or `animals update`. If it defines TP-LocalUsage (given the parsed
+# usage-live.json or $null; returns the same shape: at = Unix ms, five / week = percent +
+# resetsAt), the prompt shows whichever numbers are newer.
+$global:TP.HasLocal = $false
+$local = Join-Path $PSScriptRoot "local.ps1"
+if ([IO.File]::Exists($local)) {
+    try { . $local } catch { Write-Warning "local.ps1: $_" }
+    $global:TP.HasLocal = [bool](Get-Command TP-LocalUsage -ErrorAction SilentlyContinue)
+}
+Remove-Variable local

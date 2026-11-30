@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const C ={ dim: '\x1b[2m', reset: '\x1b[0m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', cyan: '\x1b[36m' };
@@ -50,10 +50,10 @@ const acct = readJson(cfgDir ? path.join(cfgDir, '.claude.json') : path.join(hom
 const accountName = acct.emailAddress ? acct.emailAddress.split('@')[0] : acct.displayName || '?';
 
 const rl = input.rate_limits || {};
-const five = rl.five_hour?.used_percentage ?? rl.five_hour?.utilization;
-const week = rl.seven_day?.used_percentage ?? rl.seven_day?.utilization;
-const fiveReset = rl.five_hour?.resets_at;
-const weekReset = rl.seven_day?.resets_at;
+let five = rl.five_hour?.used_percentage ?? rl.five_hour?.utilization;
+let week = rl.seven_day?.used_percentage ?? rl.seven_day?.utilization;
+let fiveReset = rl.five_hour?.resets_at;
+let weekReset = rl.seven_day?.resets_at;
 if (five != null || week != null) {
   // Hand the live numbers to the terminal prompt. Never let this break the status line.
   const out = path.join(home, '.claude', 'usage-live.json');
@@ -105,6 +105,20 @@ if (five != null || week != null) {
         });
       } catch {}
     }
+  }
+}
+
+// No limits from Claude Code (before the first reply of a session): your own extension may know
+// them from somewhere else. A file local.mjs next to this one is never touched by the installer
+// or `animals update`; if it exports usageFallback({ account }), its answer
+// { five, week, fiveReset, weekReset } is shown (not saved for the prompt).
+if (five == null && week == null) {
+  const local = path.join(here, 'local.mjs');
+  if (fs.existsSync(local)) {
+    try {
+      const f = await (await import(pathToFileURL(local).href)).usageFallback?.({ account: acct });
+      if (f) ({ five, week, fiveReset, weekReset } = f);
+    } catch {}
   }
 }
 

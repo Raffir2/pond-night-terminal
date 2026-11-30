@@ -259,8 +259,18 @@ Sekunden zurück. Das Pausieren selbst greift innerhalb einer Minute.
 | Texte der Benachrichtigungen | `claude\notify.mjs` |
 | Feinheiten der Tiere (Einblendzeit, Obergrenze) | oben in `animals-core.hlsl` – danach `animals next` |
 
-Alle Dateien liegen in `%USERPROFILE%\terminal-animals\`. Ein erneuter Lauf des Installers
-überschreibt sie (außer `config.json`) – eigene Änderungen an den Dateien vorher sichern.
+Alle Dateien liegen in `%USERPROFILE%\terminal-animals\`. Ein erneuter Lauf des Installers oder
+`animals update` überschreibt sie (außer `config.json`) – eigene Änderungen an den Dateien
+vorher sichern.
+
+Für eigene Ergänzungen, die Updates überleben, gibt es zwei Dateien, die nie mitgeliefert und
+nie überschrieben werden:
+
+- `local.ps1` (neben `prompt.ps1`) wird in jedem interaktiven Terminal geladen: eigene Aliase,
+  Funktionen, Farben. Definiert sie eine Funktion `TP-LocalUsage`, kann der Prompt Verbrauchszahlen aus
+  einer weiteren Quelle zeigen, wenn die neuer sind als die von Claude Code.
+- `claude\local.mjs` (neben `statusline.mjs`) darf `usageFallback({ account })` exportieren; die
+  Statuszeile fragt sie, solange Claude Code selbst noch keine Limits liefert.
 
 ## Wenn etwas nicht stimmt
 
