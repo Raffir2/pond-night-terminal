@@ -160,19 +160,28 @@ dem Mac nicht, weil die Statuszeile hier kein Skript, sondern Teil des Programms
 ## Was es kostet
 
 Gemessen auf einem MacBook Pro 16″ von 2019 (Intel-Grafik UHD 630, Retina), Ghostty-Fenster
-etwa 900 × 700 Punkte, Auslastung der Intel-Grafik. Auf Apple-Silicon-Macs wurde nicht
-gemessen; bei größeren Fenstern steigt die Last.
+120 × 34 Zeichen, Auslastung der Intel-Grafik. Die Grundlast des Rechners lag während der
+Messung bei 38 % (animiertes Hintergrundbild). Auf Apple-Silicon-Macs wurde nicht gemessen; bei
+größeren Fenstern steigt die Last.
 
-| Bewegungsmodus | Auslastung der Grafik |
-|---|---|
-| Tiere aus | 38 % (Grundlast des Rechners während der Messung) |
-| `eco` | 44–47 % |
-| `smooth` | 80–100 % |
+| Zustand des Fensters | Tiere aus | `still` / `eco` | `smooth` |
+|---|---|---|---|
+| ruhig (nur der Cursor blinkt) | 34–38 % | 38–41 % | 94–98 % |
+| zeichnet 10-mal pro Sekunde neu (Ausgabe läuft, Claude arbeitet) | 38 % | 51–73 % je nach Tier | 96 % |
 
-`smooth` ist wie unter Windows der Standard, weil es am schönsten aussieht – auf älteren
-Intel-MacBooks lastet es die eingebaute Grafik aber aus. Dort (und überall, wo Akku oder
-Lüfter zählen): **`animals set motion eco`**. Anders als unter Windows kostet `smooth` nichts,
-solange Ghostty nicht im Vordergrund ist.
+Was das heißt:
+
+- Die Kosten entstehen **pro neu gezeichnetem Bild**. `eco` und `still` zeichnen kein einziges
+  Bild extra, rechnen die Tiere aber bei jedem Bild mit, das das Terminal ohnehin zeichnet. Ein
+  ruhiges Fenster kostet deshalb fast nichts, eines mit laufender Ausgabe spürbar.
+- Die Tiere sind verschieden teuer (bei 10 Bildern pro Sekunde, über der Grundlast):
+  Schmetterling und Kranich +13, Qualle und Libelle +17, Krabbe +18, Frosch +20, **Koi +34**
+  Prozentpunkte. Halbe `density` senkt den Koi auf +22.
+- `smooth` lastet diese Grafik immer aus: schon das bloße Neuzeichnen in voller Bildrate ohne
+  Tiere kostet hier 67–70 %. Auf älteren Intel-MacBooks also **`animals set motion eco`**; wer
+  es noch leichter will: `animals set density 0.35` oder die Koi aus der Rotation nehmen
+  (`animals set rotation butterfly jellyfish dragonfly frog crane crab`).
+- Anders als unter Windows kostet `smooth` nichts, solange Ghostty nicht im Vordergrund ist.
 
 | Teil | Kosten |
 |---|---|

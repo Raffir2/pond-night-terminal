@@ -1073,10 +1073,12 @@ vec4 scene(vec2 tex) {
 #else
     gT = mod(iTime, 1000.0);
 #endif
-#if MOTION == 2
-    float env = 1.0;
-#else
+#if MOTION == 0
     float env = sstep(0, FADE, gT) * (1 - sstep(1000 - FADE, 999.95, gT));
+#else
+    // eco / still: no fades. A window that is not repainted keeps its last picture, and one
+    // caught in the middle of a fade would show faint animals until something redraws it.
+    float env = 1.0;
 #endif
 
     float textMask = textAt(tex);
