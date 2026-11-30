@@ -55,6 +55,9 @@ style = "bold #FF8AD8"
 
 [git_status]
 ignore_submodules = true
+# ask git.exe instead of starship's built-in reader: measured about a third faster per prompt
+# on Windows (small repo 230 -> 155 ms). Without git installed the status is simply left out.
+use_git_executable = true
 format = "([$all_status$ahead_behind]($style) )"
 style = "#FF6E52"
 conflicted = "!$count "

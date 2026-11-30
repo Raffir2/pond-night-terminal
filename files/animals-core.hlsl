@@ -27,11 +27,21 @@ cbuffer PixelShaderSettings {
 #ifndef BORN
 #define BORN 0.0           // Time (mod 1000) when this shader was switched in: animals fade in from here
 #endif
+// The first four come from your settings (`animals set intensity 0.4` ...): animals.ps1 writes
+// them into the wrapper file, these are the defaults.
+#ifndef INTENSITY
 #define INTENSITY 0.62     // how strongly the animals show through (0..1)
+#endif
+#ifndef DENSITY
 #define DENSITY 0.7        // population, relative to the original
+#endif
+#ifndef SPEED
 #define SPEED 1.0
+#endif
+#ifndef TEXT_HALO
 #define TEXT_HALO 0.9      // how much animals fade near text (0..1)
-#define FADE 2.5           // seconds of fade in / out
+#endif
+#define FADE 2.5          // seconds of fade in / out
 #define MAXN 26            // hard cap on creatures per screen (performance)
 
 // -- constants ------------------------------------------------------------

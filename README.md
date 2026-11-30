@@ -2,14 +2,15 @@
 
 *A ready-made Windows Terminal setup: ASCII animals swimming behind your text (pixel shader),
 the "Pond Night" colour scheme, a Starship prompt showing your Claude usage, and a Claude Code
-status line with 5h/weekly limits. One-click installer, no admin rights. Documentation below
-is in German.*
+status line with 5h/weekly limits. One-click installer, no admin rights, everything adjustable
+with `animals set ...`. Documentation below is in German.*
 
 Ein fertiges Terminal-Setup für **Windows Terminal + PowerShell + Claude Code**:
 
 - **ASCII-Tiere im Hintergrund** – Koi, Quallen, Schmetterlinge, Libellen, Frösche, Kraniche und
   Krabben ziehen hinter dem Text durchs Fenster. Sie weichen dem Text aus, wechseln alle
-  15 Minuten und pausieren von selbst, wenn ein Spiel im Vordergrund ist.
+  15 Minuten und pausieren von selbst, wenn ein Spiel im Vordergrund ist, das Terminal
+  minimiert ist oder der Laptop auf Akku läuft.
 - **Farbschema „Pond Night“** – dunkles Schema, Fensterfarben und Schrift (Cascadia Code NF)
   passend zu den Tieren.
 - **Prompt mit Claude-Verbrauch** – zweizeiliger Starship-Prompt: links Ordner, Git-Status und
@@ -23,6 +24,9 @@ Ein fertiges Terminal-Setup für **Windows Terminal + PowerShell + Claude Code**
 - **Komfort-Tools** – `z` (Ordner-Sprung), Strg+R (Verlauf durchsuchen), Strg+T (Dateien
   suchen), `ll`/`la`/`lt` (Dateilisten mit Icons), `bat` (Dateien farbig anzeigen),
   Befehlsvorschläge aus dem Verlauf.
+- **Alles einstellbar** – Stärke, Anzahl und Tempo der Tiere, welche Tiere mitmachen, wann
+  pausiert wird, was in der Statuszeile steht, Benachrichtigungen: ein Befehl,
+  `animals set <name> <wert>`.
 
 So sieht der Prompt aus (die Symbole sind hier durch einfache Zeichen ersetzt):
 
@@ -37,7 +41,7 @@ Und die Statuszeile unten in Claude Code:
 alex · Fable 5.2 high · ctx 37% · 5h 62% ↻ 19:27 · wk 88% ↻ Do 17:57 · mein-projekt
 ```
 
-Prozentwerte sind grün unter 60 %, gelb ab 60 %, rot ab 85 %.
+Prozentwerte sind grün unter 60 %, gelb ab 60 %, rot ab 85 % (einstellbar).
 
 ---
 
@@ -69,7 +73,8 @@ Claude Code die Zahlen. Mit API-Schlüssel bleibt dieser Teil einfach leer.
 4. Rückfragen mit Enter bestätigen.
 5. Windows Terminal **komplett schließen und neu öffnen**. Claude Code neu starten.
 
-Der Installer kann beliebig oft erneut laufen (z. B. nach einem Update dieses Pakets).
+Der Installer kann beliebig oft erneut laufen (z. B. nach einem Update dieses Pakets); deine
+Einstellungen (`config.json`) bleiben dabei erhalten.
 
 Optionen, falls du nicht alles willst (in einem Terminal im entpackten Ordner):
 
@@ -92,7 +97,7 @@ geänderten Einstellungsdatei liegt vorher eine Kopie in `terminal-animals\backu
 | `%USERPROFILE%\terminal-animals\` | alle Dateien dieses Setups (ein Ordner, sonst nichts verstreut) |
 | Windows Terminal `settings.json` | Farbschema „Pond Night“, Thema „Pond“, Schrift, Randabstand, Cursor; Shader-Pfad für die Tiere; PowerShell 7 als Standardprofil |
 | PowerShell-Profil (5.1 und 7) | **eine** Zeile, die `profile-snippet.ps1` lädt |
-| Aufgabenplanung | Aufgabe `TerminalAnimalsRotate`: läuft jede Minute unsichtbar für Sekundenbruchteile, wechselt das Tier und pausiert bei Spielen |
+| Aufgabenplanung | Aufgabe `TerminalAnimalsRotate`: startet jede Minute das winzige `TaTick.exe` (siehe „Was es kostet“) |
 | `~/.claude/settings.json` | `statusLine` und je ein Hook bei `Stop` und `Notification`; vorhandene Hooks bleiben erhalten |
 | Ausführungsrichtlinie | nur falls PowerShell gar keine Skripte laden darf: `RemoteSigned` für dich |
 
@@ -109,18 +114,51 @@ eine Schritt ohne Änderung ab, siehe „Von Hand“ unten.
 
 ```
 animals                 Status
-animals off / on        aus / an   (aus = gar kein Shader, null Kosten)
-animals rotate          alle 15 Minuten ein anderes Tier (Standard)
+animals off / on        aus / an   (aus = kein Shader, keine Hintergrundaufgabe: null Kosten)
+animals rotate          regelmäßig ein anderes Tier (Standard)
 animals koi             bei einem bleiben: butterfly koi jellyfish dragonfly frog crane crab
 animals next            jetzt zum nächsten
-animals gamemode off    nicht mehr automatisch bei Spielen/Vollbild pausieren
 ```
 
-Gut zu wissen: Ein animierter Hintergrund lässt Windows Terminal dauerhaft mit der
-Bildwiederholrate neu zeichnen, auch minimiert – grob 3–4 Watt und etwas GPU-Last. Deshalb der
-Spielmodus: Ist ein Spiel oder eine Vollbild-App vorn (und kein Terminal auf einem anderen
-Monitor sichtbar), wird der Shader abgeschaltet und danach wieder eingeschaltet. Auf dem Laptop
-im Akkubetrieb lohnt sich `animals off`.
+### Einstellungen
+
+```
+animals config                  alle Einstellungen mit aktuellem Wert (* = von dir geändert)
+animals set <name> <wert>       ändern, z. B.  animals set intensity 0.4
+animals reset <name>            eine zurück auf Standard   (animals reset = alle)
+```
+
+Änderungen wirken sofort, ohne Neustart. Gespeichert wird nur, was vom Standard abweicht, in
+`terminal-animals\config.json`.
+
+| Name | Standard | Bedeutung |
+|---|---|---|
+| `intensity` | 0.62 | wie stark die Tiere durchscheinen (0–1) |
+| `density` | 0.7 | wie viele Tiere (1 = wie im Original) |
+| `speed` | 1 | wie schnell sie sich bewegen |
+| `text-halo` | 0.9 | wie stark sie neben Text verblassen (0 = gar nicht, 1 = ganz) |
+| `rotation` | all | welche Tiere beim Wechsel mitmachen, z. B. `animals set rotation koi frog crane` |
+| `rotate-minutes` | 15 | Minuten zwischen zwei Tieren |
+| `gamemode` | on | pausieren, solange ein Spiel / eine Vollbild-App vorn ist |
+| `pause-hidden` | on | pausieren, solange alle Terminal-Fenster minimiert sind |
+| `pause-battery` | on | pausieren, solange der PC auf Akku läuft |
+| `pause-idle` | 0 | pausieren nach so vielen Minuten ohne Eingabe (0 = nie) |
+| `usage-prompt` | on | Claude-Verbrauch im Prompt anzeigen |
+| `warn` / `hot` | 60 / 85 | ab wie viel Prozent die Zahlen gelb / rot werden (Prompt und Statuszeile) |
+| `statusline` | account,model,context,5h,week,folder | Teile der Claude-Code-Statuszeile, in dieser Reihenfolge – z. B. ohne Kontonamen: `animals set statusline model context 5h week folder` |
+| `notify` | all | Benachrichtigungen: `all` = fertig + Rückfragen, `ask` = nur Rückfragen, `off` |
+| `notify-sound` | on | Ton bei Benachrichtigungen |
+| `language` | auto | Sprache der Benachrichtigungen: `auto` (wie Windows), `de`, `en` |
+
+Ein paar Beispiele:
+
+```
+animals set intensity 0.35      dezenter
+animals set density 1.5         mehr Tiere
+animals set rotation koi jellyfish
+animals set pause-idle 10       nach 10 Minuten Abwesenheit pausieren
+animals set notify ask          nur melden, wenn Claude etwas von dir braucht
+```
 
 ### Tastatur und Befehle
 
@@ -150,21 +188,35 @@ im Akkubetrieb lohnt sich `animals off`.
 - Vor der ersten Antwort einer Sitzung kennt Claude Code die Limits noch nicht; dann fehlen sie
   kurz.
 
-## Anpassen
+## Was es kostet
+
+Gemessen auf einem Desktop-PC mit 144-Hz-Monitor; auf anderen Rechnern weichen die Zahlen ab.
+
+| Teil | Kosten | Stellschraube |
+|---|---|---|
+| Tiere sichtbar | Ein animierter Hintergrund lässt Windows Terminal dauerhaft mit der Bildwiederholrate neu zeichnen: grob 3–4 Watt und etwas GPU-Last. Die Tiere selbst (Anzahl, Tempo) fallen dabei kaum ins Gewicht. | `animals off`; die Pausen unten |
+| Tiere pausiert | nichts – der Shader ist dann ganz abgeschaltet | `gamemode`, `pause-hidden`, `pause-battery`, `pause-idle` |
+| Hintergrundaufgabe | einmal pro Minute `TaTick.exe`, etwa 60 ms Rechenzeit; PowerShell startet nur, wenn wirklich etwas zu tun ist (pausieren, fortsetzen, Tier wechseln). Bei `animals off` ist die Aufgabe deaktiviert. | – |
+| Prompt | pro Eingabezeile ein Start von `starship`: etwa 30–70 ms in normalen Ordnern, etwa 150–200 ms in Git-Ordnern (Git-Status) | Zeile `$git_status\` in `starship.toml` löschen, wenn dir das zu langsam ist |
+| Neuer Tab | etwa 0,5–0,8 s für das Profil, davon das meiste PowerShells eigene Zeilenbearbeitung (PSReadLine) | – |
+| Statuszeile | ein Start von `node` pro Aktualisierung (knapp 100 ms), geschrieben wird nur bei geänderten Zahlen | – |
+
+Solange pausiert ist, beobachtet `TaTick.exe` im Zwei-Sekunden-Takt, ob der Grund noch besteht:
+Holst du das Terminal wieder hervor oder beendest das Spiel, sind die Tiere nach etwa zwei
+Sekunden zurück. Das Pausieren selbst greift innerhalb einer Minute.
+
+## Anpassen über die Einstellungen hinaus
 
 | Was | Wo |
 |---|---|
-| Stärke, Anzahl, Tempo der Tiere, Abstand zum Text | oben in `animals-core.hlsl`: `INTENSITY`, `DENSITY`, `SPEED`, `TEXT_HALO` – danach `animals next` |
-| Wechsel-Intervall | `$RotateMinutes` in `animals.ps1` |
 | Prompt (Aufbau, Farben, Symbole) | `starship.toml` |
 | Farben der Befehlszeile | unten in `prompt.ps1` |
 | Terminal-Farben | Schema „Pond Night“ in den Windows-Terminal-Einstellungen |
-| Aufbau der Statuszeile | `claude\statusline.mjs` (die Liste `parts` am Ende) |
-| Texte der Benachrichtigungen (deutsch) | `claude\notify.mjs` |
-| Schwellen für gelb/rot | `TP-Level` in `prompt.ps1`, `pctColor` in `statusline.mjs` |
+| Texte der Benachrichtigungen | `claude\notify.mjs` |
+| Feinheiten der Tiere (Einblendzeit, Obergrenze) | oben in `animals-core.hlsl` – danach `animals next` |
 
 Alle Dateien liegen in `%USERPROFILE%\terminal-animals\`. Ein erneuter Lauf des Installers
-überschreibt sie – eigene Änderungen vorher sichern.
+überschreibt sie (außer `config.json`) – eigene Änderungen an den Dateien vorher sichern.
 
 ## Wenn etwas nicht stimmt
 
@@ -173,10 +225,14 @@ Terminal komplett neu starten; sonst in den Einstellungen unter *Standardwerte �
 Schriftart* „Cascadia Code NF“ wählen. Schrift nachinstallieren:
 `scoop bucket add nerd-fonts`, dann `scoop install nerd-fonts/Cascadia-Code`.
 
-**Keine Tiere** – `animals` zeigt den Status, `animals on` schaltet ein. Windows Terminal muss
-Version 1.22 oder neuer sein. Fehler der Hintergrundaufgabe stehen in
-`terminal-animals\animals.log`. Ohne Grafikbeschleunigung (manche Remote-Desktop-Sitzungen,
-virtuelle Maschinen) lädt Windows Terminal unter Umständen keine Shader.
+**Keine Tiere** – `animals` zeigt den Status und, falls pausiert, den Grund (Spiel, minimiert,
+Akku, abwesend); `animals on` schaltet ein. Windows Terminal muss Version 1.22 oder neuer sein.
+Fehler der Hintergrundaufgabe stehen in `terminal-animals\animals.log`. Ohne
+Grafikbeschleunigung (manche Remote-Desktop-Sitzungen, virtuelle Maschinen) lädt Windows
+Terminal unter Umständen keine Shader.
+
+**Die Tiere verschwinden auf dem Laptop** – auf Akku wird pausiert. Abschalten:
+`animals set pause-battery off`.
 
 **Der Prompt sieht aus wie vorher** – das Profil wird nicht geladen. In PowerShell
 `Get-ExecutionPolicy -List` prüfen; steht überall `Undefined` oder `Restricted`:
@@ -188,9 +244,9 @@ senden. Bleibt die Statuszeile ganz leer: `node --version` muss in einem neuen T
 funktionieren (sonst `scoop install nodejs-lts` und Installer erneut starten).
 
 **Keine Benachrichtigungen** – sie kommen absichtlich nicht, wenn Windows Terminal vorn ist und
-du in der letzten Minute aktiv warst. Sonst in den Windows-Einstellungen unter *System →
-Benachrichtigungen* prüfen, dass „Windows PowerShell“ Meldungen zeigen darf und „Nicht stören“
-aus ist.
+du in der letzten Minute aktiv warst. Sonst `animals config` prüfen (`notify`) und in den
+Windows-Einstellungen unter *System → Benachrichtigungen*, dass „Windows PowerShell“ Meldungen
+zeigen darf und „Nicht stören“ aus ist.
 
 **Der erste neue Tab ist langsam** – einmalig: der Prompt legt sich einen Zwischenspeicher an.
 
@@ -231,8 +287,9 @@ files\
   animals-core.hlsl             der Shader (alle 7 Tiere)
   glyphs.png                    die ASCII-Zeichen, mit denen der Shader malt
   make_atlas.py                 erzeugt glyphs.png neu (nur nötig, wenn du Zeichen änderst)
-  animals.ps1                   der Befehl `animals` + Einrichtung der Hintergrundaufgabe
-  tick.vbs                      startet den minütlichen Check ohne aufblitzendes Fenster
+  animals.ps1                   der Befehl `animals`: Tiere, Einstellungen, Einrichtung
+  tick.vbs                      Ersatz-Starter für den minütlichen Check, falls TaTick.exe
+                                nicht gebaut werden konnte
   profile-snippet.ps1           wird vom PowerShell-Profil geladen
   prompt.ps1                    Verbrauch + Pfeilfarbe für den Prompt, Farben der Befehlszeile
   tools.ps1                     z, Strg+R, Strg+T, ll ...
@@ -245,9 +302,9 @@ files\
 ```
 
 Das Paket enthält keine Konten, Zugangsdaten oder persönlichen Pfade. Es wird kein fertiges
-Programm mitgeliefert: Die kleine Hilfsbibliothek (`TaHelper.dll`, erkennt Leerlauf und
-Vollbild-Apps) wird bei der Installation aus dem Quelltext in `animals.ps1` auf deinem Rechner
-gebaut.
+Programm mitgeliefert: `TaTick.exe` und `TaHelper.dll` (erkennen Leerlauf, Vollbild-Apps,
+minimierte Fenster und Akkubetrieb) werden bei der Installation aus dem C#-Quelltext in
+`animals.ps1` auf deinem Rechner gebaut – der Quelltext steht dort offen zum Nachlesen.
 
 ## Dank und Lizenz
 

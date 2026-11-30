@@ -10,6 +10,7 @@
 $global:TP = @{
     Live      = Join-Path $env:USERPROFILE ".claude\usage-live.json"
     Animals   = Join-Path $PSScriptRoot "state.json"
+    Config    = Join-Path $PSScriptRoot "config.json"   # your settings (`animals config`)
     Mtimes    = @{}
     Parsed    = @{}
 }
@@ -30,7 +31,14 @@ function global:TP-Read([string]$key) {
     } catch { return $null }
 }
 
-function global:TP-Level($p) { if ($p -ge 85) { "HOT" } elseif ($p -ge 60) { "WARN" } else { "OK" } }
+# one of your settings, or its default while you have not changed it
+function global:TP-Cfg([string]$key, $default) {
+    $c = TP-Read "Config"
+    if ($c -and $null -ne $c.$key) { return $c.$key }
+    return $default
+}
+
+function global:TP-Level($p) { if ($p -ge (TP-Cfg "hot" 85)) { "HOT" } elseif ($p -ge (TP-Cfg "warn" 60)) { "WARN" } else { "OK" } }
 
 function global:TP-Reset($iso, [bool]$withDay) {
     if (-not $iso) { return $null }
@@ -54,6 +62,7 @@ function global:TP-Set([string]$n, [string]$v) { [Environment]::SetEnvironmentVa
 function global:TP-Usage {
     $vars = "CLAUDE_ICON", "CLAUDE_STALE", "CLAUDE_5H_OK", "CLAUDE_5H_WARN", "CLAUDE_5H_HOT", "CLAUDE_5H_RESET", "CLAUDE_WK_OK", "CLAUDE_WK_WARN", "CLAUDE_WK_HOT", "CLAUDE_WK_RESET"
     TP-Clear $vars
+    if ((TP-Cfg "usagePrompt" $true) -eq $false) { return }   # animals set usage-prompt off
 
     # the numbers Claude Code last reported (nothing to show before its first run)
     $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -80,7 +89,11 @@ function global:TP-Usage {
     if ($ageMin -gt 60) {
         # too old to trust the colours: show it dimmed, with its age
         $h = [int]($ageMin / 60)
-        $env:CLAUDE_STALE = "󰛄 5h $fp% · wk $wp% (vor $(if ($h -ge 24) { "$([int]($h / 24))d" } else { "${h}h" }))"
+        $age = if ($h -ge 24) { "$([int]($h / 24))d" } else { "${h}h" }
+        $lang = TP-Cfg "language" "auto"
+        $german = $lang -eq "de" -or ($lang -ne "en" -and [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq "de")
+        $ago = if ($german) { "vor $age" } else { "$age ago" }
+        $env:CLAUDE_STALE = "󰛄 5h $fp% · wk $wp% ($ago)"
         return
     }
     $env:CLAUDE_ICON = "󰛄"
