@@ -1,0 +1,4 @@
+# Store every file byte for byte: some scripts need their UTF-8 BOM (Windows PowerShell 5.1)
+# and the .cmd files their CRLF line endings, also in GitHub's "Download ZIP".
+* -text
+*.png binary
