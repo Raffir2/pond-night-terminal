@@ -1,0 +1,177 @@
+# Starship prompt: "Pond Night", matched to the ASCII animals in the background.
+# Colours come from the animals (koi gold, morpho blue, jellyfish pink...). The CLAUDE_* and
+# P_* variables are set before each prompt by shell.zsh (same folder).
+"$schema" = "https://starship.rs/config-schema.json"
+
+add_newline = true
+command_timeout = 400
+scan_timeout = 40
+
+format = """
+[╭─](fg:#3A3F58)\
+$directory\
+$git_branch\
+$git_state\
+$git_status\
+$python\
+$rust\
+$lua\
+$cmd_duration\
+$status\
+$jobs\
+$fill\
+${env_var.CLAUDE_STALE}\
+${env_var.CLAUDE_ICON}\
+${env_var.CLAUDE_5H_OK}${env_var.CLAUDE_5H_WARN}${env_var.CLAUDE_5H_HOT}${env_var.CLAUDE_5H_RESET}\
+${env_var.CLAUDE_WK_OK}${env_var.CLAUDE_WK_WARN}${env_var.CLAUDE_WK_HOT}${env_var.CLAUDE_WK_RESET}\
+$time
+[╰─](fg:#3A3F58)\
+${env_var.P_BUTTERFLY}${env_var.P_KOI}${env_var.P_JELLY}${env_var.P_DRAGONFLY}${env_var.P_FROG}${env_var.P_CRANE}${env_var.P_CRAB}${env_var.P_ERROR} """
+
+[fill]
+symbol = " "
+
+[directory]
+format = "[ $path]($style)[$read_only]($read_only_style) "
+style = "bold #7DB0FF"
+read_only = " 󰌾"
+read_only_style = "#FF6E52"
+truncation_length = 3
+truncate_to_repo = true
+truncation_symbol = "…/"
+home_symbol = "~"
+
+[directory.substitutions]
+"Documents" = "󰈙 Documents"
+"Downloads" = " Downloads"
+
+[git_branch]
+format = "[$symbol$branch(:$remote_branch)]($style) "
+symbol = " "
+style = "#EEB640"
+
+[git_state]
+style = "bold #FF8AD8"
+
+[git_status]
+ignore_submodules = true
+format = "([$all_status$ahead_behind]($style) )"
+style = "#FF6E52"
+conflicted = "!$count "
+ahead = "⇡$count "
+behind = "⇣$count "
+diverged = "⇕⇡$ahead_count⇣$behind_count "
+untracked = "?$count "
+stashed = "≡$count "
+modified = "~$count "
+staged = "+$count "
+renamed = "»$count "
+deleted = "×$count "
+
+[python]
+format = '[$symbol(\($virtualenv\) )]($style)'
+symbol = " "
+style = "#8CE6A4"
+
+[nodejs]
+format = "[$symbol]($style)"
+symbol = " "
+style = "#68B84C"
+
+[rust]
+format = "[$symbol]($style)"
+symbol = " "
+style = "#CC5234"
+
+[java]
+format = "[$symbol]($style)"
+symbol = " "
+style = "#DE4228"
+
+[kotlin]
+format = "[$symbol]($style)"
+symbol = " "
+style = "#E838B6"
+
+[lua]
+format = "[$symbol]($style)"
+symbol = " "
+style = "#7DB0FF"
+
+[cmd_duration]
+min_time = 2000
+format = "[󱎫 $duration]($style) "
+style = "#8A8FA8"
+
+[status]
+disabled = false
+format = "[ $status]($style) "
+style = "#FF6E52"
+
+[jobs]
+symbol = ""
+style = "#FF8AD8"
+
+[time]
+disabled = false
+format = "[ $time]($style)"
+time_format = "%H:%M"
+style = "#5A607A"
+
+# Claude usage (5h window + weekly), with reset times
+[env_var.CLAUDE_STALE]
+format = "[$env_value]($style) "
+style = "#5A607A"
+[env_var.CLAUDE_ICON]
+format = "[$env_value]($style) "
+style = "#D97757"
+[env_var.CLAUDE_5H_OK]
+format = "[$env_value]($style)"
+style = "#5CC77A"
+[env_var.CLAUDE_5H_WARN]
+format = "[$env_value]($style)"
+style = "#EEB640"
+[env_var.CLAUDE_5H_HOT]
+format = "[$env_value]($style)"
+style = "bold #FF6E52"
+[env_var.CLAUDE_5H_RESET]
+format = "[ $env_value]($style)"
+style = "#5A607A"
+[env_var.CLAUDE_WK_OK]
+format = "[ · ](#3A3F58)[$env_value]($style)"
+style = "#5CC77A"
+[env_var.CLAUDE_WK_WARN]
+format = "[ · ](#3A3F58)[$env_value]($style)"
+style = "#EEB640"
+[env_var.CLAUDE_WK_HOT]
+format = "[ · ](#3A3F58)[$env_value]($style)"
+style = "bold #FF6E52"
+[env_var.CLAUDE_WK_RESET]
+format = "[ $env_value]($style) "
+style = "#5A607A"
+
+# the prompt arrow takes the colour of the animal in the background
+[env_var.P_BUTTERFLY]
+format = "[$env_value]($style)"
+style = "bold #3287FF"
+[env_var.P_KOI]
+format = "[$env_value]($style)"
+style = "bold #F4C42C"
+[env_var.P_JELLY]
+format = "[$env_value]($style)"
+style = "bold #E838B6"
+[env_var.P_DRAGONFLY]
+format = "[$env_value]($style)"
+style = "bold #32DC78"
+[env_var.P_FROG]
+format = "[$env_value]($style)"
+style = "bold #68B84C"
+[env_var.P_CRANE]
+format = "[$env_value]($style)"
+style = "bold #D6DCEE"
+[env_var.P_CRAB]
+format = "[$env_value]($style)"
+style = "bold #CC5234"
+[env_var.P_ERROR]
+format = "[$env_value]($style)"
+style = "bold #FF3B30"

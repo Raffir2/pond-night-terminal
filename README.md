@@ -5,6 +5,12 @@ the "Pond Night" colour scheme, a Starship prompt showing your Claude usage, and
 status line with 5h/weekly limits. One-click installer, no admin rights, everything adjustable
 with `animals set ...`. Documentation below is in German.*
 
+**macOS:** there is a Mac edition for Ghostty + zsh in [`mac/`](mac/README.md) — same animals, same
+prompt, same `animals` command.
+
+**macOS:** Eine Mac-Version für Ghostty + zsh liegt im Ordner [`mac/`](mac/README.md) – dieselben
+Tiere, derselbe Prompt, derselbe Befehl `animals`. Alles Folgende beschreibt die Windows-Version.
+
 Ein fertiges Terminal-Setup für **Windows Terminal + PowerShell + Claude Code**:
 
 - **ASCII-Tiere im Hintergrund** – Koi, Quallen, Schmetterlinge, Libellen, Frösche, Kraniche und
