@@ -1,11 +1,11 @@
 // Claude Code hook (Stop + Notification): Windows toast when Claude is done or needs you, but
 // only if you are not already looking at the terminal (toast.ps1 decides that).
-// Returns at once: the toast runs in a detached, hidden PowerShell so Claude never waits on it.
+// Returns at once: the toast is shown by a separate hidden process (see toast.mjs).
 // Settings (`animals config`): notify = all | ask | off, notify-sound, language.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { showToast, isGerman } from './toast.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let cfg = {};
@@ -21,13 +21,9 @@ try { input = JSON.parse(raw || '{}'); } catch {}
 const event = input.hook_event_name || process.argv[2] || 'Stop';
 const project = path.basename(input.cwd || process.cwd()) || 'Claude';
 
-// German or English, like Windows unless set
-const lang = cfg.language === 'de' || cfg.language === 'en' ? cfg.language
-  : (Intl.DateTimeFormat().resolvedOptions().locale || '').toLowerCase().startsWith('de') ? 'de' : 'en';
-const T = {
-  de: { done: 'Claude ist fertig', ask: 'Claude braucht dich', question: 'Rückfrage', ready: 'Antwort ist da.' },
-  en: { done: 'Claude is done', ask: 'Claude needs you', question: 'Question', ready: 'The answer is ready.' },
-}[lang];
+const T = isGerman(cfg)
+  ? { done: 'Claude ist fertig', ask: 'Claude braucht dich', question: 'Rückfrage', ready: 'Antwort ist da.' }
+  : { done: 'Claude is done', ask: 'Claude needs you', question: 'Question', ready: 'The answer is ready.' };
 
 // The last thing Claude said, as a one-line summary (from the hook input or the transcript tail).
 function lastAssistantText() {
@@ -71,7 +67,4 @@ if (event === 'Notification') {
   kind = 'done';
 }
 
-const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
-  '-File', path.join(here, 'toast.ps1'), '-Title', title, '-Body', body, '-Kind', kind,
-  '-Sound', cfg.notifySound === false ? '0' : '1'], { detached: true, stdio: 'ignore', windowsHide: true });
-child.unref();
+showToast({ title, body, kind, sound: cfg.notifySound !== false });

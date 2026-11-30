@@ -11,6 +11,8 @@ $global:TP = @{
     Live      = Join-Path $env:USERPROFILE ".claude\usage-live.json"
     Animals   = Join-Path $PSScriptRoot "state.json"
     Config    = Join-Path $PSScriptRoot "config.json"   # your settings (`animals config`)
+    Toml      = Join-Path $PSScriptRoot "starship.toml"
+    UserToml  = Join-Path $PSScriptRoot "starship.user.toml"   # written by `animals set prompt-...`
     Mtimes    = @{}
     Parsed    = @{}
 }
@@ -109,6 +111,8 @@ function global:TP-Usage {
 
 function global:Invoke-Starship-PreCommand {
     try { TP-Usage } catch { }
+    # prompt layout: the shipped starship.toml, or your variant of it (animals set prompt-git ...)
+    $env:STARSHIP_CONFIG = if ([IO.File]::Exists($global:TP.UserToml)) { $global:TP.UserToml } else { $global:TP.Toml }
     # zoxide learns the folders you visit (hooked here, after starship has read the exit status)
     if ($global:TPZoxide) {
         $here = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath

@@ -8,11 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const C = { dim: '\x1b[2m', reset: '\x1b[0m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', cyan: '\x1b[36m' };
+const here = path.dirname(fileURLToPath(import.meta.url));
+const C ={ dim: '\x1b[2m', reset: '\x1b[0m', green: '\x1b[32m', yellow: '\x1b[33m', red: '\x1b[31m', cyan: '\x1b[36m' };
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8').replace(/^﻿/, '')); } catch { return null; } };
 
 // your settings (only what differs from the defaults is in the file)
-const cfg = readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'config.json')) || {};
+const cfg = readJson(path.join(here, '..', 'config.json')) || {};
 const WARN = Number(cfg.warn) || 60;
 const HOT = Number(cfg.hot) || 85;
 const ALL_PARTS = ['account', 'model', 'context', '5h', 'week', 'folder'];
@@ -61,19 +62,48 @@ if (five != null || week != null) {
     five: { percent: five, resetsAt: toDate(fiveReset)?.toISOString() ?? null },
     week: { percent: week, resetsAt: toDate(weekReset)?.toISOString() ?? null },
   };
+  const prev = readJson(out);
+  // One notification when a limit crosses the red threshold; the next one only after that
+  // window has reset (remembered by its reset time). `animals set notify-usage off` stops it.
+  next.alerted = { five: prev?.alerted?.five ?? null, week: prev?.alerted?.week ?? null };
+  const alerts = [];
+  if (cfg.notifyUsage !== false && cfg.notify !== 'off') {
+    for (const [key, pct, reset] of [['five', five, fiveReset], ['week', week, weekReset]]) {
+      const windowId = next[key].resetsAt || 'unknown';
+      if (pct != null && pct >= HOT && next.alerted[key] !== windowId) {
+        next.alerted[key] = windowId;
+        alerts.push({ key, pct: Math.round(pct), reset: resetText(reset, key === 'week') });
+      }
+    }
+  }
   // The status line runs several times a second while Claude works: only write when a number
   // changed, or every 30 s so the prompt can tell the data is fresh.
-  const prev = readJson(out);
   const same = prev && Date.now() - prev.at < 30000 &&
     JSON.stringify({ ...prev, at: 0 }) === JSON.stringify({ ...next, at: 0 });
   if (!same) {
     const tmp = `${out}.${process.pid}.tmp`;
+    let written = false;
     try {
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(tmp, JSON.stringify(next));
       fs.renameSync(tmp, out);   // atomic: the prompt never reads half a file
+      written = true;
     } catch {
       try { fs.unlinkSync(tmp); } catch {}   // e.g. the prompt was reading right then: try again next time
+    }
+    // only once the "already told you" mark is safely on disk, so a failed write cannot repeat it
+    if (written && alerts.length) {
+      try {
+        const { showToast, isGerman } = await import('./toast.mjs');   // loaded only in this rare case
+        const de = isGerman(cfg);
+        const a = alerts[alerts.length - 1];
+        const what = a.key === 'five' ? (de ? '5-Stunden-Fenster' : '5-hour window') : (de ? 'Wochenlimit' : 'Weekly limit');
+        showToast({
+          title: de ? 'Claude-Limit fast erreicht' : 'Claude limit almost reached',
+          body: `${what}: ${a.pct} %${a.reset ? (de ? ` · Reset ${a.reset}` : ` · resets ${a.reset}`) : ''}`,
+          kind: 'usage', sound: cfg.notifySound !== false, always: true,
+        });
+      } catch {}
     }
   }
 }

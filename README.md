@@ -20,7 +20,11 @@ Ein fertiges Terminal-Setup für **Windows Terminal + PowerShell + Claude Code**
 - **Statuszeile in Claude Code** – unten in Claude Code steht dauerhaft:
   Konto · Modell · Kontext-% · 5h-% · Wochen-% (mit Reset-Zeiten) · Ordner.
 - **Benachrichtigungen** – Windows-Meldung mit Ton, wenn Claude fertig ist oder eine Rückfrage
-  hat (nur wenn du gerade nicht aufs Terminal schaust).
+  hat (nur wenn du gerade nicht aufs Terminal schaust), und einmal, wenn ein Limit fast
+  erreicht ist.
+- **Sparsam, wenn du willst** – drei Bewegungsmodi: `smooth` (flüssig, kostet Grafikleistung),
+  `eco` (die Tiere bewegen sich, sobald das Terminal ohnehin neu zeichnet – kostet praktisch
+  nichts) und `still` (Standbild).
 - **Komfort-Tools** – `z` (Ordner-Sprung), Strg+R (Verlauf durchsuchen), Strg+T (Dateien
   suchen), `ll`/`la`/`lt` (Dateilisten mit Icons), `bat` (Dateien farbig anzeigen),
   Befehlsvorschläge aus dem Verlauf.
@@ -118,14 +122,22 @@ animals off / on        aus / an   (aus = kein Shader, keine Hintergrundaufgabe:
 animals rotate          regelmäßig ein anderes Tier (Standard)
 animals koi             bei einem bleiben: butterfly koi jellyfish dragonfly frog crane crab
 animals next            jetzt zum nächsten
+animals snooze 30       30 Minuten ausblenden (animals snooze off = sofort wieder da)
+animals doctor          prüft alle Teile des Setups und nennt zu jedem Problem die Abhilfe
+animals update          neueste Version von GitHub holen (Einstellungen bleiben)
+animals help            alle Befehle
 ```
+
+Mit der Tab-Taste werden Befehle, Einstellungsnamen und Werte vervollständigt
+(`animals set mo` + Tab → `motion`, noch einmal Tab → `smooth` / `eco` / `still`).
 
 ### Einstellungen
 
 ```
 animals config                  alle Einstellungen mit aktuellem Wert (* = von dir geändert)
-animals set <name> <wert>       ändern, z. B.  animals set intensity 0.4
+animals set <name> <wert>       ändern, z. B.  animals set motion eco
 animals reset <name>            eine zurück auf Standard   (animals reset = alle)
+animals preset <name>           fertige Bündel: calm, lively, faint, saver
 ```
 
 Änderungen wirken sofort, ohne Neustart. Gespeichert wird nur, was vom Standard abweicht, in
@@ -133,30 +145,46 @@ animals reset <name>            eine zurück auf Standard   (animals reset = all
 
 | Name | Standard | Bedeutung |
 |---|---|---|
+| `motion` | smooth | `smooth` = flüssig, jedes Bild neu (Grafiklast); `eco` = bewegt sich, wenn das Terminal ohnehin neu zeichnet (Cursor-Blinken, Tippen, Ausgabe) – praktisch kostenlos; `still` = Standbild, bei jedem Tierwechsel ein neues |
 | `intensity` | 0.62 | wie stark die Tiere durchscheinen (0–1) |
 | `density` | 0.7 | wie viele Tiere (1 = wie im Original) |
 | `speed` | 1 | wie schnell sie sich bewegen |
 | `text-halo` | 0.9 | wie stark sie neben Text verblassen (0 = gar nicht, 1 = ganz) |
 | `rotation` | all | welche Tiere beim Wechsel mitmachen, z. B. `animals set rotation koi frog crane` |
+| `rotation-order` | sequence | Reihenfolge beim Wechsel: `sequence` oder `random` |
 | `rotate-minutes` | 15 | Minuten zwischen zwei Tieren |
 | `gamemode` | on | pausieren, solange ein Spiel / eine Vollbild-App vorn ist |
 | `pause-hidden` | on | pausieren, solange alle Terminal-Fenster minimiert sind |
 | `pause-battery` | on | pausieren, solange der PC auf Akku läuft |
 | `pause-idle` | 0 | pausieren nach so vielen Minuten ohne Eingabe (0 = nie) |
+| `prompt-git` | full | Git im Prompt: `full` = Zweig + Status, `branch` = nur Zweig (schneller), `off` = gar nicht (am schnellsten) |
+| `prompt-time` | on | Uhrzeit im Prompt |
 | `usage-prompt` | on | Claude-Verbrauch im Prompt anzeigen |
 | `warn` / `hot` | 60 / 85 | ab wie viel Prozent die Zahlen gelb / rot werden (Prompt und Statuszeile) |
 | `statusline` | account,model,context,5h,week,folder | Teile der Claude-Code-Statuszeile, in dieser Reihenfolge – z. B. ohne Kontonamen: `animals set statusline model context 5h week folder` |
 | `notify` | all | Benachrichtigungen: `all` = fertig + Rückfragen, `ask` = nur Rückfragen, `off` |
 | `notify-sound` | on | Ton bei Benachrichtigungen |
+| `notify-usage` | on | einmal melden, wenn das 5-Stunden- oder Wochenlimit die rote Schwelle (`hot`) überschreitet; erneut erst im nächsten Fenster |
 | `language` | auto | Sprache der Benachrichtigungen: `auto` (wie Windows), `de`, `en` |
+
+Die Bündel von `animals preset`:
+
+| Name | setzt |
+|---|---|
+| `calm` | intensity 0.45, density 0.5, speed 0.7 |
+| `lively` | intensity 0.7, density 1.2, speed 1.3 |
+| `faint` | intensity 0.3, text-halo 1 |
+| `saver` | motion eco, pause-idle 10 |
 
 Ein paar Beispiele:
 
 ```
+animals set motion eco          fast keine Grafiklast mehr
 animals set intensity 0.35      dezenter
 animals set density 1.5         mehr Tiere
 animals set rotation koi jellyfish
 animals set pause-idle 10       nach 10 Minuten Abwesenheit pausieren
+animals set prompt-git branch   schnellerer Prompt in Git-Ordnern
 animals set notify ask          nur melden, wenn Claude etwas von dir braucht
 ```
 
@@ -190,14 +218,30 @@ animals set notify ask          nur melden, wenn Claude etwas von dir braucht
 
 ## Was es kostet
 
-Gemessen auf einem Desktop-PC mit 144-Hz-Monitor; auf anderen Rechnern weichen die Zahlen ab.
+Gemessen auf einem Desktop-PC mit dedizierter Grafikkarte und 144-Hz-Monitor, Terminal-Fenster
+etwa 1100 × 600 Pixel; auf anderen Rechnern und bei größeren Fenstern weichen die Zahlen ab.
+
+| Bewegungsmodus | GPU-Last von Windows Terminal | Leistungsaufnahme der Grafikkarte |
+|---|---|---|
+| Tiere aus | unter 1 % | 42 W (Leerlauf) |
+| `smooth` | 24–36 % | 58–88 W |
+| `eco` | unter 2 % | 42 W |
+| `still` | unter 2 % | 42 W |
+
+`smooth` ist der Standard, weil es am schönsten aussieht: Windows Terminal zeichnet dann jedes
+Bild neu (144-mal pro Sekunde auf einem 144-Hz-Monitor) und rechnet dabei jedes Mal alle Tiere
+durch. Bei `eco` wird kein einziges Bild extra gezeichnet – die Tiere rücken weiter, sobald das
+Terminal ohnehin neu zeichnet: mit jedem Cursor-Blinken (etwa zweimal pro Sekunde), beim Tippen
+und bei jeder Ausgabe. Während ein Programm Ausgabe schreibt, wirkt das flüssig; an der ruhenden
+Eingabezeile bewegen sie sich in kleinen Schritten, und wo sich im Fenster gar nichts tut
+(etwa ohne Fokus, wenn der Cursor nicht blinkt), stehen sie still, bis wieder etwas passiert.
+Wer Strom, Lüfterlärm oder Akku sparen will: `animals set motion eco`.
 
 | Teil | Kosten | Stellschraube |
 |---|---|---|
-| Tiere sichtbar | Ein animierter Hintergrund lässt Windows Terminal dauerhaft mit der Bildwiederholrate neu zeichnen: grob 3–4 Watt und etwas GPU-Last. Die Tiere selbst (Anzahl, Tempo) fallen dabei kaum ins Gewicht. | `animals off`; die Pausen unten |
-| Tiere pausiert | nichts – der Shader ist dann ganz abgeschaltet | `gamemode`, `pause-hidden`, `pause-battery`, `pause-idle` |
+| Tiere pausiert | nichts – der Shader ist dann ganz abgeschaltet | `gamemode`, `pause-hidden`, `pause-battery`, `pause-idle`, `animals snooze` |
 | Hintergrundaufgabe | einmal pro Minute `TaTick.exe`, etwa 60 ms Rechenzeit; PowerShell startet nur, wenn wirklich etwas zu tun ist (pausieren, fortsetzen, Tier wechseln). Bei `animals off` ist die Aufgabe deaktiviert. | – |
-| Prompt | pro Eingabezeile ein Start von `starship`: etwa 30–70 ms in normalen Ordnern, etwa 150–200 ms in Git-Ordnern (Git-Status) | Zeile `$git_status\` in `starship.toml` löschen, wenn dir das zu langsam ist |
+| Prompt | pro Eingabezeile ein Start von `starship`: etwa 30–70 ms in normalen Ordnern; in Git-Ordnern etwa 170 ms mit `prompt-git full`, 100 ms mit `branch`, 45 ms mit `off` | `animals set prompt-git branch` oder `off` |
 | Neuer Tab | etwa 0,5–0,8 s für das Profil, davon das meiste PowerShells eigene Zeilenbearbeitung (PSReadLine) | – |
 | Statuszeile | ein Start von `node` pro Aktualisierung (knapp 100 ms), geschrieben wird nur bei geänderten Zahlen | – |
 
@@ -219,6 +263,10 @@ Alle Dateien liegen in `%USERPROFILE%\terminal-animals\`. Ein erneuter Lauf des 
 überschreibt sie (außer `config.json`) – eigene Änderungen an den Dateien vorher sichern.
 
 ## Wenn etwas nicht stimmt
+
+Erster Schritt bei jedem Problem: **`animals doctor`**. Der Befehl prüft Windows Terminal,
+Shader, Schrift, Hintergrundaufgabe, PowerShell-Profil, Programme und die Claude-Code-Einträge
+und schreibt zu jedem Fund, was zu tun ist.
 
 **Kästchen statt Symbolen im Prompt** – die Schrift fehlt oder ist nicht eingestellt. Windows
 Terminal komplett neu starten; sonst in den Einstellungen unter *Standardwerte → Darstellung →
@@ -295,8 +343,10 @@ files\
   tools.ps1                     z, Strg+R, Strg+T, ll ...
   starship.toml                 Aufbau und Farben des Prompts
   wt-look.ps1                   trägt Schema/Thema/Schrift in Windows Terminal ein
-  claude\statusline.mjs         Statuszeile für Claude Code
-  claude\notify.mjs, toast.ps1  Benachrichtigungen
+  claude\statusline.mjs         Statuszeile für Claude Code (+ Warnung bei fast erreichtem Limit)
+  claude\notify.mjs             Benachrichtigungen (Hook für Claude Code)
+  claude\toast.mjs, toast.ps1   zeigen die Windows-Meldung an
+  VERSION                       Versionsnummer (für `animals update`)
   claude\settings-merge.mjs     trägt beides in ~/.claude/settings.json ein
   LICENSE-ascii-animals         Lizenz der Vorlage
 ```

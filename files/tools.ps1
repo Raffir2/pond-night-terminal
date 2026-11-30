@@ -32,7 +32,7 @@ function global:lt { eza --tree --level=2 --icons=auto --git-ignore --group-dire
 $global:TPShims = Join-Path $env:USERPROFILE "scoop\shims"
 # is a tool installed? (scoop shim = fast check; otherwise anywhere on PATH)
 function global:TP-Has([string]$exe) {
-    (Test-Path (Join-Path $global:TPShims "$exe.exe")) -or [bool](Get-Command "$exe.exe" -ErrorAction SilentlyContinue)
+    [IO.File]::Exists((Join-Path $global:TPShims "$exe.exe")) -or [bool](Get-Command "$exe.exe" -ErrorAction SilentlyContinue)
 }
 if (TP-Has "zoxide") {
     $global:TPZoxide = $true

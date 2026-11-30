@@ -6,9 +6,13 @@
     animals rotate          a different animal every 15 minutes (default)
     animals koi             stay on one: butterfly koi jellyfish dragonfly frog crane crab
     animals next            switch to the next one now
+    animals snooze 30       hide them for 30 minutes (animals snooze off = back now)
     animals config          list all settings with their values
-    animals set <name> <value>     change a setting, e.g.  animals set intensity 0.4
+    animals set <name> <value>     change a setting, e.g.  animals set motion eco
     animals reset [<name>]  one setting (or all) back to default
+    animals preset <name>   a bundle of settings: calm, lively, faint, saver
+    animals doctor          check that every part of the setup is in place
+    animals version | update       show the version / get the newest one from GitHub
     animals install         set up (settings.json keys, background task, `animals` command)
     animals uninstall       remove all of it again
 
@@ -63,6 +67,9 @@ $Names = @("butterfly", "koi", "jellyfish", "dragonfly", "frog", "crane", "crab"
 $KeyShader = "experimental.pixelShaderPath"
 $KeyImage = "experimental.pixelShaderImagePath"
 $Inv = [Globalization.CultureInfo]::InvariantCulture
+$VersionFile = Join-Path $Root "VERSION"
+$Version = if (Test-Path $VersionFile) { (Get-Content $VersionFile -Raw).Trim() } else { "0.0.0" }
+$Repo = "Raffir2/pond-night-terminal"
 
 # -- settings ----------------------------------------------------------------------------
 # name on the command line -> key in config.json, type, default. config.json only holds what
@@ -72,18 +79,23 @@ $Defs = [ordered]@{
     "density"        = @{ key = "density";       type = "num";  def = 0.7;  min = 0.1; max = 3;    shader = $true; help = "how many animals (1 = as in the original)" }
     "speed"          = @{ key = "speed";         type = "num";  def = 1.0;  min = 0.1; max = 3;    shader = $true; help = "how fast they move" }
     "text-halo"      = @{ key = "textHalo";      type = "num";  def = 0.9;  min = 0;   max = 1;    shader = $true; help = "how much they fade next to text (0-1)" }
+    "motion"         = @{ key = "motion";        type = "enum"; def = "smooth"; of = @("smooth", "eco", "still"); shader = $true; help = "smooth = every frame (GPU load), eco = with the terminal's own repaints (near free), still = frozen" }
     "rotation"       = @{ key = "rotation";      type = "list"; def = $Names; of = $Names;         help = "animals that take part in the rotation (or: all)" }
+    "rotation-order" = @{ key = "rotationOrder"; type = "enum"; def = "sequence"; of = @("sequence", "random"); help = "next animal: in sequence or at random" }
     "rotate-minutes" = @{ key = "rotateMinutes"; type = "num";  def = 15;   min = 1;   max = 1440; help = "minutes between two animals" }
     "gamemode"       = @{ key = "gamemode";      type = "bool"; def = $true;                       help = "pause while a game / fullscreen app is in front" }
     "pause-hidden"   = @{ key = "pauseHidden";   type = "bool"; def = $true;                       help = "pause while every terminal window is minimised" }
     "pause-battery"  = @{ key = "pauseBattery";  type = "bool"; def = $true;                       help = "pause while the PC runs on battery" }
     "pause-idle"     = @{ key = "pauseIdle";     type = "num";  def = 0;    min = 0;   max = 1440; help = "pause after this many minutes without input (0 = never)" }
+    "prompt-git"     = @{ key = "promptGit";     type = "enum"; def = "full"; of = @("full", "branch", "off"); prompt = $true; help = "git in the prompt: full = branch + status, branch = faster, off = fastest" }
+    "prompt-time"    = @{ key = "promptTime";    type = "bool"; def = $true; prompt = $true;       help = "show the clock in the prompt" }
     "usage-prompt"   = @{ key = "usagePrompt";   type = "bool"; def = $true;                       help = "show Claude usage in the prompt" }
     "warn"           = @{ key = "warn";          type = "num";  def = 60;   min = 1;   max = 100;  help = "usage percent from which numbers turn yellow" }
     "hot"            = @{ key = "hot";           type = "num";  def = 85;   min = 1;   max = 100;  help = "usage percent from which numbers turn red" }
     "statusline"     = @{ key = "statusline";    type = "list"; def = @("account", "model", "context", "5h", "week", "folder"); of = @("account", "model", "context", "5h", "week", "folder"); help = "parts of the Claude Code status line, in this order" }
     "notify"         = @{ key = "notify";        type = "enum"; def = "all"; of = @("all", "ask", "off"); help = "notifications: all = done + questions, ask = questions only, off" }
     "notify-sound"   = @{ key = "notifySound";   type = "bool"; def = $true;                       help = "play a sound with notifications" }
+    "notify-usage"   = @{ key = "notifyUsage";   type = "bool"; def = $true;                       help = "notify once when Claude usage crosses the red threshold" }
     "language"       = @{ key = "language";      type = "enum"; def = "auto"; of = @("auto", "de", "en"); help = "language of notifications (auto = like Windows)" }
 }
 
@@ -140,7 +152,8 @@ function Convert-Setting([string]$n, [string]$text) {
         }
         "num" {
             $x = 0.0
-            if (-not [double]::TryParse($t.Replace(",", "."), [Globalization.NumberStyles]::Float, $Inv, [ref]$x)) { throw "${n}: a number from $($d.min) to $($d.max)" }
+            # 0,4 (German decimal comma) arrives as "0,4" or, typed in a shell, as the two words "0 4"
+            if (-not [double]::TryParse(($t -replace '[,\s]+', '.'), [Globalization.NumberStyles]::Float, $Inv, [ref]$x)) { throw "${n}: a number from $($d.min) to $($d.max)" }
             if ($x -lt $d.min -or $x -gt $d.max) { throw "${n}: a number from $($d.min) to $($d.max)" }
             return $x
         }
@@ -168,7 +181,7 @@ function Get-State {
     $s = $null
     if (Test-Path $StateFile) { try { $s = Get-Content $StateFile -Raw | ConvertFrom-Json } catch { } }
     if (-not $s) { $s = [pscustomobject]@{ enabled = $true; mode = "rotate"; animal = 1; lastSwitch = 0; slot = "a" } }
-    foreach ($k in @{ autoPaused = $false; pauseReason = "" }.GetEnumerator()) {
+    foreach ($k in @{ autoPaused = $false; pauseReason = ""; snoozeUntil = 0 }.GetEnumerator()) {
         if (-not ($s.PSObject.Properties.Name -contains $k.Key)) { $s | Add-Member -NotePropertyName $k.Key -NotePropertyValue $k.Value }
     }
     return $s
@@ -237,6 +250,8 @@ function Apply($s, $c) {
         "#define DENSITY $(& $f $c['density'])"
         "#define SPEED $(& $f $c['speed'])"
         "#define TEXT_HALO $(& $f $c['text-halo'])"
+        "#define MOTION $([array]::IndexOf(@('smooth', 'eco', 'still'), [string]$c['motion']))"
+        "#define STILL_AT $(& $f (Get-Random -Minimum 30 -Maximum 900))"   # which moment a still picture shows
         '#include "animals-core.hlsl"'
     ) -join "`r`n"
     [IO.File]::WriteAllText($file, $text + "`r`n")
@@ -250,7 +265,7 @@ function Apply($s, $c) {
 $HelperDll = Join-Path $Root "TaHelper.dll"
 $TickExe = Join-Path $Root "TaTick.exe"
 $HelperSrc = @'
-using System; using System.IO; using System.Threading; using System.Diagnostics; using System.Globalization;
+using System; using System.IO; using System.Text; using System.Threading; using System.Diagnostics; using System.Globalization;
 using System.Runtime.InteropServices;
 
 public static class TaHelper {
@@ -332,33 +347,61 @@ public static class TaTick {
     return v != null && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d : def;
   }
   static string Read(string p) { try { return File.ReadAllText(p); } catch { return ""; } }
+  static double Now() { return (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds; }
+  static string Reason(double snoozeUntil, bool game, bool hidden, bool battery, double idleMin) {
+    return Now() < snoozeUntil ? "snooze" : TaHelper.PauseReason(game, hidden, battery, idleMin);
+  }
+
+  // one argument for a Windows command line
+  static string Quote(string s) {
+    StringBuilder b = new StringBuilder("\""); int slashes = 0;
+    foreach (char ch in s) {
+      if (ch == '\\') { slashes++; continue; }
+      if (ch == '"') { b.Append('\\', slashes * 2 + 1); b.Append('"'); }
+      else { b.Append('\\', slashes); b.Append(ch); }
+      slashes = 0;
+    }
+    b.Append('\\', slashes * 2); b.Append('"');
+    return b.ToString();
+  }
+  static void RunHidden(string arguments) {
+    ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass " + arguments);
+    psi.UseShellExecute = false; psi.CreateNoWindow = true;
+    Process.Start(psi);
+  }
 
   public static int Main(string[] args) {
     string root = AppDomain.CurrentDomain.BaseDirectory;
+    // `TaTick.exe toast -Title .. -Body ..`: from the Claude Code hooks. They must not wait for the
+    // notification, and a hook cannot start PowerShell on its own without either a window
+    // flashing up or the process dying with the hook; a windowless program like this one can.
+    if (args.Length > 0 && args[0] == "toast") {
+      StringBuilder a = new StringBuilder("-File " + Quote(Path.Combine(root, "claude\\toast.ps1")));
+      for (int i = 1; i < args.Length; i++) { a.Append(' '); a.Append(Quote(args[i])); }
+      RunHidden(a.ToString());
+      return 0;
+    }
     string state = Read(Path.Combine(root, "state.json")), cfg = Read(Path.Combine(root, "config.json"));
     if (state == "" || !B(state, "enabled", true)) return 0;
     bool game = B(cfg, "gamemode", true), hidden = B(cfg, "pauseHidden", true), battery = B(cfg, "pauseBattery", true);
-    double idleMin = N(cfg, "pauseIdle", 0);
-    string reason = TaHelper.PauseReason(game, hidden, battery, idleMin);
+    double idleMin = N(cfg, "pauseIdle", 0), snooze = N(state, "snoozeUntil", 0);
+    string reason = Reason(snooze, game, hidden, battery, idleMin);
     bool need;
     if (B(state, "autoPaused", false)) {
       // paused: watch until the reason is gone (or the next start takes over), so the animals
       // are back within about two seconds of you returning
       DateTime end = DateTime.UtcNow.AddSeconds(52);
-      while (reason != "" && DateTime.UtcNow < end) { Thread.Sleep(2000); reason = TaHelper.PauseReason(game, hidden, battery, idleMin); }
+      while (reason != "" && DateTime.UtcNow < end) { Thread.Sleep(2000); reason = Reason(snooze, game, hidden, battery, idleMin); }
       need = reason == "";
     } else if (reason != "") {
       need = true;
     } else {
       // rotation: when due, but never while you are typing
-      double age = (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds - N(state, "lastSwitch", 0);
+      double age = Now() - N(state, "lastSwitch", 0);
       need = Raw(state, "mode") == "rotate" && age >= N(cfg, "rotateMinutes", 15) * 60 - 30 && TaHelper.IdleSeconds() >= 30;
     }
     if (!need) return 0;
-    ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
-      "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "animals.ps1") + "\" tick");
-    psi.UseShellExecute = false; psi.CreateNoWindow = true;
-    Process.Start(psi);
+    RunHidden("-File " + Quote(Path.Combine(root, "animals.ps1")) + " tick");
     return 0;
   }
 }
@@ -368,7 +411,9 @@ function Use-Helper {
         if (Test-Path $HelperDll) { Add-Type -Path $HelperDll } else { Add-Type -TypeDefinition $HelperSrc }
     }
 }
-function Get-PauseReason($c) {
+function Get-Now { return [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+function Get-PauseReason($s, $c) {
+    if ((Get-Now) -lt [double]$s.snoozeUntil) { return "snooze" }
     Use-Helper
     return [TaHelper]::PauseReason([bool]$c["gamemode"], [bool]$c["pause-hidden"], [bool]$c["pause-battery"], [double]$c["pause-idle"])
 }
@@ -377,23 +422,52 @@ function Get-PauseReason($c) {
 function Sync-Task($s, $c) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if (-not $task) { return }
-    $need = $s.enabled -and ($s.mode -eq "rotate" -or $c["gamemode"] -or $c["pause-hidden"] -or $c["pause-battery"] -or $c["pause-idle"] -gt 0)
+    $need = $s.enabled -and ($s.mode -eq "rotate" -or $c["gamemode"] -or $c["pause-hidden"] -or $c["pause-battery"] -or $c["pause-idle"] -gt 0 -or (Get-Now) -lt [double]$s.snoozeUntil)
     if ($need -and $task.State -eq "Disabled") { $null = Enable-ScheduledTask -TaskName $TaskName }
     elseif (-not $need -and $task.State -ne "Disabled") { $null = Disable-ScheduledTask -TaskName $TaskName }
 }
 
 function Next-Animal($s, $c) {
     $idx = @(@($c["rotation"]) | ForEach-Object { [array]::IndexOf($Names, $_) })
+    if ($c["rotation-order"] -eq "random") {
+        $others = @($idx | Where-Object { $_ -ne [int]$s.animal })
+        if ($others.Count) { return $others | Get-Random }
+    }
     return $idx[([array]::IndexOf($idx, [int]$s.animal) + 1) % $idx.Count]
+}
+
+# The prompt's layout file: starship.toml as shipped, or, while a prompt setting differs from
+# its default, a generated copy of it with the parts you switched off taken out.
+function Update-PromptConfig($c) {
+    $src = Join-Path $Root "starship.toml"; $dst = Join-Path $Root "starship.user.toml"
+    if ($c["prompt-git"] -eq "full" -and $c["prompt-time"]) { Remove-Item $dst -ErrorAction SilentlyContinue; return }
+    $t = [IO.File]::ReadAllText($src, [Text.Encoding]::UTF8)
+    if ($c["prompt-git"] -ne "full") { $t = [regex]::Replace($t, '(?m)^\$git_status\\\r?\n', '') }
+    if ($c["prompt-git"] -eq "off") {
+        # without any git part starship does not even have to look for a repository
+        $t = [regex]::Replace($t, '(?m)^\$git_(branch|state)\\\r?\n', '')
+        $t = $t.Replace('truncate_to_repo = true', 'truncate_to_repo = false')
+    }
+    if (-not $c["prompt-time"]) { $t = [regex]::Replace($t, '\\(\r?\n)\$time(\r?\n)', '$1') }
+    $t = '# Generated from starship.toml by "animals set prompt-git / prompt-time". Edit starship.toml, not this file.' + "`n" + $t
+    [IO.File]::WriteAllText($dst, $t, (New-Object Text.UTF8Encoding $false))
 }
 
 # One round of housekeeping: pause / resume, then rotate when due.
 function Invoke-Tick($s, $c) {
     if (-not $s.enabled) { return }
-    $reason = Get-PauseReason $c
+    $reason = Get-PauseReason $s $c
     if ($reason -and -not $s.autoPaused) { $s.autoPaused = $true; $s.pauseReason = $reason; Apply $s $c; Save-State $s; return }
-    if (-not $reason -and $s.autoPaused) { $s.autoPaused = $false; $s.pauseReason = ""; Apply $s $c; Save-State $s; return }
-    if ($s.autoPaused) { return }
+    if (-not $reason -and $s.autoPaused) {
+        $wasSnooze = $s.pauseReason -eq "snooze"
+        $s.autoPaused = $false; $s.pauseReason = ""; $s.snoozeUntil = 0; Apply $s $c; Save-State $s
+        if ($wasSnooze) { Sync-Task $s $c }
+        return
+    }
+    if ($s.autoPaused) {
+        if ($s.pauseReason -ne $reason) { $s.pauseReason = $reason; Save-State $s }   # e.g. snooze ended while minimised
+        return
+    }
     # rotation: when due, but never while you are typing
     if ($s.mode -ne "rotate") { return }
     $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $s.lastSwitch
@@ -409,12 +483,110 @@ function Invoke-Tick($s, $c) {
 function Show-Status($s, $c) {
     $mode = if (-not $s.enabled) { "off" } elseif ($s.mode -eq "rotate") { "rotating every $(Format-Setting 'rotate-minutes' $c['rotate-minutes']) min" } else { "fixed" }
     $why = @{ game = "game / fullscreen app in front"; hidden = "terminal minimised"; battery = "on battery"; idle = "you are away" }
+    $why["snooze"] = "snoozed until $(([DateTimeOffset]::FromUnixTimeSeconds([long]$s.snoozeUntil)).LocalDateTime.ToString('HH:mm'))"
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     "animals: $mode, now showing $($Names[$s.animal])$(if ($s.enabled -and $s.autoPaused) { " (paused: $($why["$($s.pauseReason)"]))" })"
+    "  motion: $($c['motion'])$(if ($c['motion'] -eq 'smooth') { ' (redrawn every frame; "animals set motion eco" costs next to nothing)' })"
     "  pauses: games $(Format-Setting 'gamemode' $c['gamemode']) | minimised $(Format-Setting 'pause-hidden' $c['pause-hidden']) | battery $(Format-Setting 'pause-battery' $c['pause-battery']) | idle $(if ($c['pause-idle'] -gt 0) { "$(Format-Setting 'pause-idle' $c['pause-idle']) min" } else { 'off' })"
     "  background task: $(if ($task) { $task.State } else { 'not installed' })"
-    "  commands: on | off | rotate | next | config | set <name> <value> | reset [<name>]"
+    "  commands: on | off | rotate | next | snooze <min> | config | set <name> <value> | reset [<name>] | preset <name> | doctor | update | help"
     "  animals:  $($Names -join ' | ')"
+}
+
+# Bundles of settings for `animals preset <name>`.
+$Presets = [ordered]@{
+    calm   = [ordered]@{ "intensity" = 0.45; "density" = 0.5; "speed" = 0.7 }
+    lively = [ordered]@{ "intensity" = 0.7; "density" = 1.2; "speed" = 1.3 }
+    faint  = [ordered]@{ "intensity" = 0.3; "text-halo" = 1.0 }
+    saver  = [ordered]@{ "motion" = "eco"; "pause-idle" = 10 }
+}
+
+# `animals doctor`: is every part of the setup where it should be?
+function Invoke-Doctor($s, $c) {
+    $script:Problems = 0
+    function Ok([string]$t) { "  ok  $t" }
+    function Note([string]$t) { "  --  $t" }
+    function Bad([string]$t, [string]$fix) { $script:Problems++; "  !!  $t"; if ($fix) { "      -> $fix" } }
+    function Has([string]$exe) { return [bool](Get-Command $exe -ErrorAction SilentlyContinue) }
+
+    "Pond Night Terminal $Version in $Root"
+    "Windows Terminal"
+    $wt = $null
+    try { $wt = Get-Content $Settings -Raw -Encoding UTF8 | ConvertFrom-Json; Ok "settings: $Settings" }
+    catch { Bad "settings.json is not plain JSON (comments in it?): $Settings" "remove the comments, or set the look by hand (README: 'Von Hand')" }
+    $proc = Get-Process WindowsTerminal -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($proc -and "$($proc.Path)" -match 'WindowsTerminal(?:Preview)?_(\d+\.\d+)') {
+        if ([version]$Matches[1] -ge [version]"1.22") { Ok "version $($Matches[1])" } else { Bad "version $($Matches[1]) is too old for the animals (needs 1.22)" "update Windows Terminal (Microsoft Store or: winget upgrade Microsoft.WindowsTerminal)" }
+    }
+    if ($wt) {
+        $d = $wt.profiles.defaults
+        $shader = "$($d.$KeyShader)"
+        if (-not $s.enabled) { Note "animals are off (animals on)" }
+        elseif ($s.autoPaused) { Note "animals are paused right now ($($s.pauseReason))" }
+        elseif (-not $shader) { Bad "no shader is set although the animals are on" "animals on" }
+        elseif (-not (Test-Path $shader)) { Bad "the shader file is missing: $shader" "animals on" }
+        else { Ok "shader: $(Split-Path $shader -Leaf) ($($Names[$s.animal]), motion $($c['motion']))" }
+        foreach ($f in "animals-core.hlsl", "glyphs.png") { if (-not (Test-Path (Join-Path $Root $f))) { Bad "$f is missing in $Root" "run the installer again" } }
+        if ("$($d.colorScheme)" -eq "Pond Night" -and @($wt.schemes | Where-Object { $_.name -eq "Pond Night" }).Count) { Ok "colour scheme Pond Night" }
+        else { Note "colour scheme is '$($d.colorScheme)', not Pond Night (fine if you chose that; otherwise run the installer again)" }
+        $face = "$($d.font.face)"
+        $installed = $null
+        try { Add-Type -AssemblyName System.Drawing -ErrorAction Stop; $installed = @((New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }) } catch { }
+        if (-not $face) { Note "no font set in Windows Terminal: prompt symbols may show as boxes (Settings > Defaults > Appearance > Font face: Cascadia Code NF)" }
+        elseif ($installed -and $installed -notcontains $face) { Bad "font '$face' is set but not installed: symbols show as boxes" "scoop bucket add nerd-fonts; scoop install nerd-fonts/Cascadia-Code" }
+        else { Ok "font $face" }
+    }
+
+    "Background task"
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if (-not $task) { Bad "task $TaskName does not exist: no rotation, no automatic pauses" "animals install" }
+    else {
+        $exe = "$($task.Actions[0].Execute)"
+        if ($exe -like "*TaTick.exe" -and -not (Test-Path $exe)) { Bad "the task points to a missing file: $exe" "animals install" }
+        elseif ($exe -notlike "*TaTick.exe") { Note "runs the slower fallback ($exe): TaTick.exe could not be built, see animals.log" }
+        else { Ok "TaTick.exe every minute, task is $($task.State)$(if ($task.State -eq 'Disabled') { ' (nothing to watch right now)' })" }
+        $info = $task | Get-ScheduledTaskInfo -ErrorAction SilentlyContinue
+        if ($info -and $info.LastTaskResult -notin 0, 267009, 267011) { Bad ("last run ended with code 0x{0:X}" -f $info.LastTaskResult) "see $Root\animals.log" }
+    }
+    if (-not (Test-Path $HelperDll)) { Bad "TaHelper.dll is missing" "animals install" }
+
+    "PowerShell"
+    $line = Join-Path $Root "profile-snippet.ps1"
+    $shells = @(@{ name = "Windows PowerShell 5.1"; file = $ShellProfiles[0]; needed = $true }, @{ name = "PowerShell 7"; file = $ShellProfiles[1]; needed = (Has "pwsh") })
+    foreach ($sh in $shells) {
+        if (-not $sh.needed) { continue }
+        if ((Test-Path $sh.file) -and (Select-String -Path $sh.file -SimpleMatch $line -Quiet)) { Ok "$($sh.name) profile loads the setup" }
+        else { Bad "$($sh.name) profile does not load the setup ($($sh.file))" "animals install" }
+    }
+    $pol = $null; try { $pol = Get-ExecutionPolicy -List | Where-Object { $_.Scope -ne "Process" -and $_.ExecutionPolicy -ne "Undefined" } | Select-Object -First 1 } catch { }
+    if ($pol -and @("Restricted", "AllSigned") -contains "$($pol.ExecutionPolicy)") { Bad "execution policy is $($pol.ExecutionPolicy): profiles are not loaded" "Set-ExecutionPolicy -Scope CurrentUser RemoteSigned" }
+    if (Has "starship") { Ok "starship found" } else { Bad "starship is not installed: no prompt" "scoop install starship" }
+    $missing = @("git", "zoxide", "fzf", "eza", "bat" | Where-Object { -not (Has $_) })
+    if ($missing.Count) { Note "optional tools not installed: $($missing -join ', ') (scoop install $($missing -join ' '))" } else { Ok "git, zoxide, fzf, eza, bat found" }
+
+    "Claude Code"
+    $claudeDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $env:USERPROFILE ".claude" }
+    $cs = Join-Path $claudeDir "settings.json"
+    $merge = "node `"$(Join-Path $Root 'claude\settings-merge.mjs')`" install"
+    if (-not (Test-Path $cs)) { Note "no Claude Code settings found (optional part; later: $merge)" }
+    else {
+        $j = $null; try { $j = Get-Content $cs -Raw -Encoding UTF8 | ConvertFrom-Json } catch { Bad "$cs is not valid JSON" "" }
+        if ($j) {
+            $mine = (Join-Path $Root "claude").Replace('\', '/')
+            if ("$($j.statusLine.command)".Replace('\', '/') -like "*$mine/statusline.mjs*") { Ok "status line is set" } else { Bad "the status line is not this setup's" $merge }
+            $hooked = @($j.hooks.Stop | ForEach-Object { $_.hooks } | Where-Object { "$($_.command)".Replace('\', '/') -like "*$mine/notify.mjs*" }).Count
+            if ($hooked) { Ok "notifications are set (notify: $($c['notify']))" } else { Note "notification hooks are not set (fine if you installed with -NoNotify; otherwise: $merge)" }
+        }
+        if (Has "node") { Ok "node found" } else { Bad "node is not installed: status line and notifications cannot run" "scoop install nodejs-lts" }
+        $live = Join-Path $env:USERPROFILE ".claude\usage-live.json"
+        if (Test-Path $live) { Note ("usage numbers last updated {0:n0} min ago" -f ((Get-Date) - (Get-Item $live).LastWriteTime).TotalMinutes) }
+        else { Note "no usage numbers yet (they appear after the first reply in Claude Code, Claude subscriptions only)" }
+    }
+
+    $log = Join-Path $Root "animals.log"
+    if (Test-Path $log) { "Last errors ($log)"; Get-Content $log -Tail 3 | ForEach-Object { "      $_" } }
+    ""
+    if ($script:Problems) { "$($script:Problems) problem(s) found, see the lines marked !!" } else { "all good." }
 }
 
 $s = Get-State
@@ -422,12 +594,70 @@ $c = Get-Config
 $cmd = $Command.ToLowerInvariant()
 switch ($cmd) {
     "status" { Show-Status $s $c; break }
-    "on" { $s.enabled = $true; $s.autoPaused = $false; Apply $s $c; Save-State $s; Sync-Task $s $c; Show-Status $s $c; break }
-    "off" { $s.enabled = $false; $s.autoPaused = $false; Apply $s $c; Save-State $s; Sync-Task $s $c; "animals: off (no shader, no background task, no cost). 'animals on' brings them back."; break }
-    "rotate" { $s.enabled = $true; $s.autoPaused = $false; $s.mode = "rotate"; Apply $s $c; Save-State $s; Sync-Task $s $c; Show-Status $s $c; break }
-    "next" { $s.enabled = $true; $s.autoPaused = $false; $s.animal = Next-Animal $s $c; Apply $s $c; Save-State $s; Sync-Task $s $c; Show-Status $s $c; break }
+    "on" { $s.enabled = $true; $s.autoPaused = $false; $s.snoozeUntil = 0; Apply $s $c; Save-State $s; Sync-Task $s $c; Show-Status $s $c; break }
+    "off" { $s.enabled = $false; $s.autoPaused = $false; $s.snoozeUntil = 0; Apply $s $c; Save-State $s; Sync-Task $s $c; "animals: off (no shader, no background task, no cost). 'animals on' brings them back."; break }
+    "rotate" { $s.enabled = $true; $s.autoPaused = $false; $s.snoozeUntil = 0; $s.mode = "rotate"; Apply $s $c; Save-State $s; Sync-Task $s $c; Show-Status $s $c; break }
+    "next" { $s.enabled = $true; $s.autoPaused = $false; $s.snoozeUntil = 0; $s.animal = Next-Animal $s $c; Apply $s $c; Save-State $s; Sync-Task $s $c; Show-Status $s $c; break }
     "tick" { Invoke-Tick $s $c; break }   # from TaTick.exe / the scheduled task
     "config" { Show-Config $c; break }
+    "help" {
+        # the command list from the top of this file
+        $head = Get-Content $PSCommandPath -TotalCount 40
+        $end = 0; while ($end -lt $head.Count -and $head[$end] -notmatch 'How it works') { $end++ }
+        $head[1..($end - 2)]
+        "    all settings: animals config"
+        break
+    }
+    "version" { "Pond Night Terminal $Version  (https://github.com/$Repo)"; break }
+    "doctor" { Invoke-Doctor $s $c; break }
+    "prompt-refresh" { Update-PromptConfig $c; break }   # from profile-snippet.ps1 when starship.toml changed
+    "snooze" {
+        if ($Arg -match '^(off|stop|0)$') { $s.snoozeUntil = 0; Save-State $s; Invoke-Tick $s $c; Sync-Task $s $c; Show-Status $s $c; break }
+        $min = 30.0
+        if ($Arg -and -not [double]::TryParse(($Arg -replace ',', '.'), [Globalization.NumberStyles]::Float, $Inv, [ref]$min)) { "animals: snooze <minutes> (or: snooze off)"; break }
+        if ($min -lt 1 -or $min -gt 1440) { "animals: snooze takes 1 to 1440 minutes"; break }
+        if (-not $s.enabled) { "animals: they are off already."; break }
+        $s.snoozeUntil = (Get-Now) + [long]($min * 60)
+        Save-State $s; Invoke-Tick $s $c; Sync-Task $s $c
+        "animals: hidden until $((Get-Date).AddMinutes($min).ToString('HH:mm')). 'animals snooze off' or 'animals on' brings them back sooner."
+        break
+    }
+    "preset" {
+        $name = $Arg.ToLowerInvariant()
+        if (-not $Presets.Contains($name)) {
+            "presets (animals preset <name>):"
+            foreach ($p in $Presets.Keys) { "  {0,-8} {1}" -f $p, (($Presets[$p].Keys | ForEach-Object { "$_ $(Format-Setting $_ $Presets[$p][$_])" }) -join ", ") }
+            "  back to the defaults: animals reset"
+            break
+        }
+        foreach ($k in $Presets[$name].Keys) { $c[$k] = $Presets[$name][$k]; "${k}: $(Format-Setting $k $c[$k])" }
+        Save-Config $c
+        if ($s.enabled -and -not $s.autoPaused) { Apply $s $c; Save-State $s }
+        Invoke-Tick $s $c; Sync-Task $s $c
+        break
+    }
+    "update" {
+        # newest version from GitHub: download the zip and let its installer copy the files
+        # (your settings, the look of Windows Terminal and your on/off choice stay as they are)
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $web = New-Object Net.WebClient
+        try { $remote = $web.DownloadString("https://raw.githubusercontent.com/$Repo/main/files/VERSION").Trim() }
+        catch { "animals: could not reach GitHub ($($_.Exception.Message))"; break }
+        if ($Arg -ne "force" -and [version]$remote -le [version]$Version) { "animals: up to date (version $Version)."; break }
+        "animals: updating $Version -> $remote ..."
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("pond-night-update-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+        [void](New-Item -ItemType Directory -Path $tmp)
+        try {
+            $web.DownloadFile("https://github.com/$Repo/archive/refs/heads/main.zip", (Join-Path $tmp "main.zip"))
+            Expand-Archive -Path (Join-Path $tmp "main.zip") -DestinationPath $tmp
+            $installer = Get-ChildItem $tmp -Recurse -Filter install.ps1 | Select-Object -First 1
+            if (-not $installer) { throw "install.ps1 not found in the download" }
+            $old = $env:PSModulePath; if ($PSVersionTable.PSEdition -eq "Core") { $env:PSModulePath = $null }
+            try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer.FullName -Update -InstallDir $Root } finally { $env:PSModulePath = $old }
+        } catch { "animals: update failed: $($_.Exception.Message)" }
+        finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        break
+    }
     { $_ -in "set", "gamemode" } {
         # `animals gamemode on|off` is the short form of `animals set gamemode on|off`
         $name = $Arg.ToLowerInvariant(); $value = ($Rest -join ",")
@@ -438,6 +668,7 @@ switch ($cmd) {
         Save-Config $c
         "${name}: $(Format-Setting $name $c[$name])"
         if ($Defs[$name].shader -and $s.enabled -and -not $s.autoPaused) { Apply $s $c; Save-State $s }
+        if ($Defs[$name].prompt) { Update-PromptConfig $c }
         if ($name -in "gamemode", "pause-hidden", "pause-battery", "pause-idle", "rotation", "rotate-minutes") { Invoke-Tick $s $c; Sync-Task $s $c }
         break
     }
@@ -447,6 +678,7 @@ switch ($cmd) {
         foreach ($n in @($Defs.Keys)) { if (-not $name -or $n -eq $name) { $c[$n] = $Defs[$n].def } }
         Save-Config $c
         if ($s.enabled -and -not $s.autoPaused) { Apply $s $c; Save-State $s }
+        Update-PromptConfig $c
         Invoke-Tick $s $c; Sync-Task $s $c
         Show-Config $c
         break
@@ -463,7 +695,10 @@ switch ($cmd) {
         [void][IO.Directory]::CreateDirectory((Join-Path $Root "backups"))
         $bak = Join-Path $Root ("backups\wt-settings-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-animals.json")
         Copy-Item $Settings $bak
-        $s.enabled = $true; $s.autoPaused = $false; $s.pauseReason = ""; Apply $s $c; Save-State $s
+        # a first install switches the animals on; a repeat (update) keeps your on/off choice
+        if (-not (Test-Path $StateFile)) { $s.enabled = $true }
+        $s.autoPaused = $false; $s.pauseReason = ""; Apply $s $c; Save-State $s
+        Update-PromptConfig $c
         # helper: TaHelper.dll for PowerShell, TaTick.exe for the task (a file in use is kept as it is)
         foreach ($t in @(@{ file = $HelperDll; kind = "Library" }, @{ file = $TickExe; kind = "WindowsApplication" })) {
             if (Test-Path $t.file) { Remove-Item $t.file -ErrorAction SilentlyContinue }

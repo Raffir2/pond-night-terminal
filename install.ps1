@@ -19,6 +19,8 @@ param(
     [switch]$NoClaude,
     [switch]$NoNotify,
     [switch]$KeepShell,
+    [switch]$NoLook,      # Farbschema/Schrift von Windows Terminal nicht anfassen
+    [switch]$Update,      # von `animals update`: nur Dateien erneuern, mit den Entscheidungen der ersten Installation
     [switch]$Yes
 )
 $ErrorActionPreference = "Stop"
@@ -43,6 +45,16 @@ $env:PSModulePath = (@(
 ) | ForEach-Object { $_ } | Where-Object { $_ } | Select-Object -Unique) -join ";"
 
 $Src = Join-Path $PSScriptRoot "files"
+
+# Was bei der ersten Installation gewählt wurde, merkt sich install.json; ein Update hält sich daran
+# und lässt Programme, Aussehen und Rückfragen weg.
+$OptFile = Join-Path $InstallDir "install.json"
+if ($Update) {
+    $Yes = $true; $NoTools = $true; $NoLook = $true
+    if (Test-Path $OptFile) {
+        try { $o = Get-Content $OptFile -Raw | ConvertFrom-Json; if ($o.noClaude) { $NoClaude = $true }; if ($o.noNotify) { $NoNotify = $true } } catch { }
+    }
+}
 
 function Step([string]$t) { Write-Host ""; Write-Host "== $t" -ForegroundColor Cyan }
 function Info([string]$t) { Write-Host "   $t" }
@@ -111,7 +123,10 @@ Step "Dateien nach $InstallDir"
 [void](New-Item -ItemType Directory -Force -Path $InstallDir)
 Copy-Item -Path (Join-Path $Src "*") -Destination $InstallDir -Recurse -Force
 Get-ChildItem $InstallDir -Recurse -File | Unblock-File   # Dateien aus einem heruntergeladenen ZIP gelten sonst als "blockiert"
-Info "kopiert"
+if (-not $Update) {
+    [IO.File]::WriteAllText($OptFile, (ConvertTo-Json ([pscustomobject]@{ noClaude = [bool]$NoClaude; noNotify = [bool]$NoNotify; keepShell = [bool]$KeepShell })), (New-Object Text.UTF8Encoding $false))
+}
+Info "kopiert (Version $((Get-Content (Join-Path $InstallDir 'VERSION') -Raw).Trim()))"
 
 # -- 4. PowerShell darf eigene Skripte laden -------------------------------------------
 Step "PowerShell-Ausführungsrichtlinie"
@@ -133,14 +148,16 @@ if ($Pwsh) {
 }
 
 # -- 5. Aussehen von Windows Terminal --------------------------------------------------
-Step "Aussehen (Farbschema, Schrift, Fensterfarben)"
-try {
-    $lookArgs = @{ Path = $WtSettings }
-    if ($Pwsh -and -not $KeepShell) { $lookArgs.Pwsh = $Pwsh }
-    Info (& (Join-Path $InstallDir "wt-look.ps1") @lookArgs)
-} catch {
-    Warn "Aussehen nicht eingetragen: $_"
-    Warn "Die Tiere und der Prompt funktionieren trotzdem; Farbschema siehe README (Abschnitt 'Von Hand')."
+if (-not $NoLook) {
+    Step "Aussehen (Farbschema, Schrift, Fensterfarben)"
+    try {
+        $lookArgs = @{ Path = $WtSettings }
+        if ($Pwsh -and -not $KeepShell) { $lookArgs.Pwsh = $Pwsh }
+        Info (& (Join-Path $InstallDir "wt-look.ps1") @lookArgs)
+    } catch {
+        Warn "Aussehen nicht eingetragen: $_"
+        Warn "Die Tiere und der Prompt funktionieren trotzdem; Farbschema siehe README (Abschnitt 'Von Hand')."
+    }
 }
 
 # -- 6. Tiere, Hintergrundaufgabe, PowerShell-Profil -----------------------------------
@@ -168,10 +185,14 @@ if (-not $NoClaude) {
 
 # -- fertig ----------------------------------------------------------------------------
 Step "Fertig"
+if ($Update) { Info "Aktualisiert. Neue Tabs benutzen die neue Version; Claude Code beim nächsten Start."; exit 0 }
 Info "Windows Terminal jetzt komplett schließen und neu öffnen."
 Info "Befehle:  animals            Status + Hilfe"
 Info "          animals off / on   Tiere aus / an"
 Info "          animals config     alle Einstellungen (ändern: animals set <name> <wert>)"
+Info "          animals doctor     prüft, ob alles richtig eingerichtet ist"
+Info "Tipp:     animals set motion eco   - die Tiere bewegen sich dann nur, wenn das Terminal ohnehin"
+Info "          neu zeichnet; das kostet praktisch keine Grafikleistung mehr (Standard: smooth)."
 Info "          z <ordner>, Strg+R, Strg+T, ll   (siehe README)"
 Info "Claude Code neu starten, damit Statuszeile und Benachrichtigungen aktiv werden."
 Info "Entfernen: uninstall.cmd"

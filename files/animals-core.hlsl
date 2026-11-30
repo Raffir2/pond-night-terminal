@@ -13,12 +13,37 @@ SamplerState samplerState;
 Texture2D shaderTexture : register(t0);
 Texture2D image : register(t1); // glyphs.png (experimental.pixelShaderImagePath)
 
+// MOTION (`animals set motion ...`): how often the picture moves, which is what the cost hangs on.
+//   0 smooth  redrawn on every monitor refresh
+//   1 eco     moves whenever the terminal repaints anyway (cursor blink, typing, output)
+//   2 still   a frozen picture
+#ifndef MOTION
+#define MOTION 0
+#endif
+#ifndef STILL_AT
+#define STILL_AT 60.0      // the moment the still picture shows (seconds into the scene)
+#endif
+
+#if MOTION == 1
+// Windows Terminal redraws on every refresh only if the shader uses the FIRST variable of this
+// buffer: that is how it detects "this shader animates". Here a variable that is never read
+// comes first and the real ones keep their places in memory, so Time still arrives with every
+// frame, but no frames are drawn just for the animals.
+cbuffer PixelShaderSettings {
+    float  NotRead    : packoffset(c1.w); // alpha of the background colour
+    float  Time       : packoffset(c0.x); // seconds, wraps every 1000 s
+    float  Scale      : packoffset(c0.y); // DPI scale
+    float2 Resolution : packoffset(c0.z); // px
+    float3 Background : packoffset(c1.x); // premultiplied rgb
+};
+#else
 cbuffer PixelShaderSettings {
     float  Time;       // seconds, wraps every 1000 s
     float  Scale;      // DPI scale
     float2 Resolution; // px
     float4 Background; // premultiplied rgba
 };
+#endif
 
 // -- settings -------------------------------------------------------------
 #ifndef ANIMAL
@@ -1044,8 +1069,12 @@ float4 main(float4 pos : SV_POSITION, float2 tex : TEXCOORD) : SV_TARGET {
     // Time wraps every 1000 s; counting from BORN keeps motion continuous across that wrap,
     // so the only jump is once per 1000 s, hidden by a short fade.
     const int animal = ANIMAL;
+#if MOTION == 2
+    gT = STILL_AT;   // Time is not read at all: nothing ever needs redrawing for the animals
+#else
     gT = Time - BORN;
     if (gT < 0) gT += 1000;
+#endif
     float env = sstep(0, FADE, gT) * (1 - sstep(1000 - FADE, 999.95, gT));
 
     float textMask = textAt(tex);
