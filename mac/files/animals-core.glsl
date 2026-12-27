@@ -203,15 +203,33 @@ void drawSpot(vec2 q, int glyph, vec3 color, vec3 fill, float fog, inout Cell c)
     c.glyph = glyph;
 }
 
+// -- ruling cells out --
+bool near(vec2 p, float r) { vec2 d = gCC - p; float reach = r + length(gCS); return dot(d, d) <= reach * reach; }
+
+// Most of a frame's cost is working out animals for cells they do not touch. So each make() first
+// rules a cell out with the cheapest test that still covers the whole animal: near() is a circle,
+// inCorridor() a strip along the body axis (from `back` behind p to `front` ahead, `side` either way).
+bool inCorridor(vec2 p, vec2 axis, float back, float front, float side) {
+    vec2 d = gCC - p;
+    float along = dot(d, axis), across = axis.x * d.y - axis.y * d.x, cell = length(gCS);
+    return along >= -back - cell && along <= front + cell && abs(across) <= side + cell;
+}
+
 // -- the course: everyone crosses the screen on one heading and re-enters upstream --
 // Places a creature `travel` px along its lap; each lap gets its own lane across the course.
-vec2 placeOnCourse(int id, float travel, float margin, float perp, out float aLocal, out float pLane) {
+// False when that is more than `reach` px from this cell: nearly always, so the position along the
+// course is checked first and the lane (another hash) only worked out for the few that pass.
+bool placeOnCourse(int id, float travel, float margin, float perp, float reach, out vec2 pos, out float aLocal, out float pLane) {
     float L = gAMax - gAMin + 2 * margin;
     float x = travel + hash3(id, 2, 1) * L;
     float lap = floor(x / L);
     aLocal = gAMin - margin + (x - lap * L);
+    pLane = 0;
+    pos = vec2(0);
+    if (abs(dot(gCC, gDir) - aLocal) > reach + length(gCS)) return false;
     pLane = lerp(gPMin, gPMax, hash3(id, int(lap), 3));
-    return gDir * aLocal + gNrm * (pLane + perp);
+    pos = gDir * aLocal + gNrm * (pLane + perp);
+    return near(pos, reach);
 }
 float courseAngle() { return atan2(gDir.y, gDir.x); }
 
@@ -614,14 +632,12 @@ Creature blank(int id, float depth, float span) {
     k.on = false;
     return k;
 }
-bool near(vec2 p, float r) { return all(lessThanEqual(abs(gCC - p), vec2(r) + gCS)); }
-
 // -- butterfly: steady flight, flapping with glides --
 Creature makeButterfly(int id, float depth, float span, float cruise) {
     Creature k = blank(id, depth, span);
     float aL, pL;
-    vec2 pos = placeOnCourse(id, cruise * gT, span * 0.9, 0, aL, pL);
-    if (!near(pos, span)) return k;
+    vec2 pos;
+    if (!placeOnCourse(id, cruise * gT, span * 0.9, 0, 0.75 * span, pos, aL, pL)) return k;
     float phase = hash3(id, 4, 4) * TAU + gT * TAU * 2.6 * 1.1;
     float glide = glideWindow(id, gT, 3.0, 0.55, 0.5, 1.4);
     float beat = pow(0.5 + 0.5 * cos(phase), 0.8);
@@ -645,11 +661,15 @@ Creature makeKoi(int id, float depth, float span, float cruise) {
     Creature k = blank(id, depth, span);
     float L = span;
     float aL, pL;
-    vec2 head = placeOnCourse(id, cruise * gT, span * 1.3, 0, aL, pL);
-    if (!near(head, 1.1 * span)) return k;
+    vec2 head;
+    if (!placeOnCourse(id, cruise * gT, span * 1.3, 0, 1.6 * span, head, aL, pL)) return k;
     float om = TAU / (18.0 * cruise);
     float amp = 0.245 / om;
     float ph = hash3(id, 9, 9) * TAU;
+    // the body stays within a third of its length of the meandering centre line: skip the spine elsewhere
+    float cellAlong = dot(gCC - head, gDir);
+    vec2 centre = head + gNrm * (amp * sin((aL + cellAlong) * om + ph));
+    if (!inCorridor(centre, gDir, 1.35 * L, 0.35 * L, 0.42 * L)) return k;
     float seg = L / (NODES - 1);
     float phase = hash3(id, 4, 4) * TAU + gT * (2 + cruise / SCALE / 25);
     vec2 n[NODES];
@@ -680,11 +700,10 @@ void postKoi(Creature k, inout Cell c) {
     float across = koiHalfWidth(0.09) * 0.55 * L;
     if (2 * across < gCS.x) return;
     float along = 0.09 * gArc[NODES - 1];
-    int i = 0;
-    for (int m = 0; m < 3; m++) if (i < NODES - 2 && gArc[i + 1] < along) i++;
-    float sl = max(gArc[i + 1] - gArc[i], 1e-3);
-    vec2 dd = (gSpine[i + 1] - gSpine[i]) / sl;
-    vec2 h = gSpine[i] + dd * (along - gArc[i]);
+    // 0.09 of the way down always lies in the first of the 9 segments. Do not search for the segment:
+    // indexing the spine with a variable can move the arrays to slow memory.
+    vec2 dd = (gSpine[1] - gSpine[0]) / max(gArc[1], 1e-3);
+    vec2 h = gSpine[0] + dd * along;
     vec2 sideV = vec2(dd.y, -dd.x) * across;
     drawSpot(h + sideV, G_BULLET, vec3(255, 252, 246), vec3(14, 12, 16), k.fog, c);
     drawSpot(h - sideV, G_BULLET, vec3(255, 252, 246), vec3(14, 12, 16), k.fog, c);
@@ -699,13 +718,14 @@ Creature makeJelly(int id, float depth, float span, float cruise, float roll) {
     float p = phase / TAU - cyc;
     float g = p < 0.22 ? p * p / 0.44 : 0.11 + (1 - exp(-4 * (p - 0.22))) / 4;
     float aL, pL;
-    vec2 pos = placeOnCourse(id, cruise / rate * (cyc + g / 0.349), span * 1.9, 0, aL, pL);
-    if (!near(pos, 2.0 * span)) return k;
+    vec2 pos;
+    if (!placeOnCourse(id, cruise / rate * (cyc + g / 0.349), span * 1.9, 0, 2.0 * span, pos, aL, pL)) return k;
     float sq = p < 0.22 ? sstep(0, 0.22, p) : 1 - sstep(0.22, 1, p);
     float flash = p < 0.16 ? sstep(0, 0.16, p) : exp(-(p - 0.16) * 4.5);
     float bias = (hash3(id, 5, 5) * 2 - 1) * 0.08;
     k.P.p = pos;
     k.P.heading = courseAngle() + bias + 0.04 * (sin(gT * 0.13) + 0.5 * sin(gT * 0.31 + 1.7));
+    if (!inCorridor(pos, vec2(cos(k.P.heading), sin(k.P.heading)), 1.75 * span, 0.55 * span, 0.5 * span)) return k;
     k.A = vec4(phase, sq, flash, 0);
     k.on = true;
     return k;
@@ -785,8 +805,8 @@ Creature makeDragonfly(int id, float depth, float span, float cruise) {
     float along = (kf + m) * stride + cos(gT * 3 + id) * 4.4 * SCALE;
     float perp = lerp(q0, q1, m) + sin(gT * 4.3 + id * 2) * 2.2 * SCALE;
     float aL, pL;
-    vec2 pos = placeOnCourse(id, along, span, perp, aL, pL);
-    if (!near(pos, 0.8 * span)) return k;
+    vec2 pos;
+    if (!placeOnCourse(id, along, span, perp, 0.8 * span, pos, aL, pL)) return k;
     float C = courseAngle();
     float hPrev = C + atan2(q0 - qm, stride), hNext = C + atan2(q1 - q0, stride);
     float heading = C + angleDiff(C, hPrev) * exp(-2.5 * f * period);
@@ -826,8 +846,8 @@ Creature makeFrog(int id, float depth, float span, float cruise) {
     float stride = span * 1.35;
     float q0 = (hash3(id, ki, 55) - 0.5) * 0.5 * span, q1 = (hash3(id, ki + 1, 55) - 0.5) * 0.5 * span, qm = (hash3(id, ki - 1, 55) - 0.5) * 0.5 * span;
     float aL, pL;
-    vec2 pos = placeOnCourse(id, (kf + s) * stride, span * 1.2, lerp(q0, q1, s), aL, pL);
-    if (!near(pos, 1.3 * span)) return k;
+    vec2 pos;
+    if (!placeOnCourse(id, (kf + s) * stride, span * 1.2, lerp(q0, q1, s), (leaping ? 1.1 : 0.45) * span, pos, aL, pL)) return k;
     float C = courseAngle();
     float hPrev = C + atan2(q0 - qm, stride), hNext = C + atan2(q1 - q0, stride);
     float h = 4 * s * (1 - s);
@@ -875,8 +895,8 @@ void postFrog(Creature k, inout Cell c) {
 Creature makeCrane(int id, float depth, float span, float cruise) {
     Creature k = blank(id, depth, span);
     float aL, pL;
-    vec2 pos = placeOnCourse(id, cruise * gT, span, 0, aL, pL);
-    if (!near(pos, 0.7 * span)) return k;
+    vec2 pos;
+    if (!placeOnCourse(id, cruise * gT, span, 0, 0.7 * span, pos, aL, pL)) return k;
     float pace = 0.8 + 0.4 * hash3(id, 5, 9);
     float glide = glideWindow(id, gT, 6.0, 0.5, 1.0, 2.5);
     float phase = hash3(id, 4, 4) * TAU + gT * TAU * 1.25 * pace;
@@ -912,8 +932,8 @@ Creature makeCrab(int id, float depth, float span, float cruise) {
     float kf = floor(x);
     float r = saturate((x - kf) * period / run);
     float aL, pL;
-    vec2 pos = placeOnCourse(id, cruise * run * (kf + r * r * (3 - 2 * r)), span, 0, aL, pL);
-    if (!near(pos, 0.62 * span)) return k;
+    vec2 pos;
+    if (!placeOnCourse(id, cruise * run * (kf + r * r * (3 - 2 * r)), span, 0, 0.62 * span, pos, aL, pL)) return k;
     float facing = hash3(id, 64, 1) < 0.5 ? 1 : -1;
     k.P.p = pos;
     k.P.heading = courseAngle() - facing * PI / 2;

@@ -14,6 +14,17 @@ enum Probe {
         return (source as String) == kIOPMBatteryPowerKey
     }
 
+    /// Charge of the built-in battery in percent; nil on a Mac without one.
+    static func batteryPercent() -> Double? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        let details = sources.compactMap { IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any] }
+        guard let battery = details.first(where: { $0[kIOPSTypeKey] as? String == kIOPSInternalBatteryType }),
+              let current = (battery[kIOPSCurrentCapacityKey] as? NSNumber)?.doubleValue,
+              let full = (battery[kIOPSMaxCapacityKey] as? NSNumber)?.doubleValue, full > 0 else { return nil }
+        return current / full * 100
+    }
+
     struct Window { let owner: String; let pid: Int32; let bounds: CGRect; let onScreen: Bool }
 
     /// Normal app windows of all apps (needs no permission: names of apps and positions only).
@@ -64,9 +75,17 @@ enum Probe {
     static func frontmostBundleId() -> String { NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" }
 }
 
+/// Battery below `still-below`, whether it is charging or not.
+func isBatteryLow(_ config: Config) -> Bool {
+    let limit = config.num("still-below")
+    guard limit > 0, let percent = Probe.batteryPercent() else { return false }
+    return percent < limit
+}
+
 /// Why the animals should be paused right now; "" = they should run.
 func pauseReason(_ state: State, _ config: Config) -> String {
     if now() < state.snoozeUntil { return "snooze" }
+    if isBatteryLow(config) { return lowBatteryReason }   // before the others: the picture costs nothing, so it may stay
     if config.bool("pause-battery") && Probe.onBattery() { return "battery" }
     if config.bool("pause-hidden") || config.bool("gamemode") {
         let all = Probe.windows()
@@ -93,6 +112,7 @@ enum Task {
             "Label": label,
             "ProgramArguments": [Paths.binary.path, "tick"],
             "StartInterval": 60,
+            "RunAtLoad": true,   // right at login, before the first window: the battery may have run down meanwhile
             "ProcessType": "Background",
             "LowPriorityIO": true,
         ]
@@ -111,7 +131,8 @@ enum Task {
     }
 
     static func needed(_ state: State, _ config: Config) -> Bool {
-        let watching = config.bool("gamemode") || config.bool("pause-hidden") || config.bool("pause-battery") || config.num("pause-idle") > 0
+        let watching = config.bool("gamemode") || config.bool("pause-hidden") || config.bool("pause-battery")
+            || config.num("pause-idle") > 0 || config.num("still-below") > 0
         return state.enabled && (state.mode == "rotate" || watching || now() < state.snoozeUntil)
     }
 

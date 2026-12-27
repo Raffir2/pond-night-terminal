@@ -141,6 +141,7 @@ Unterschiede bei den Einstellungen:
 | `scale` | auto | *(nur Mac)* Bildschirm-Pixel pro Punkt, bestimmt die Größe der Tiere: `auto` = wie der Hauptbildschirm, `2` = Retina, `1` = externer Monitor ohne Retina |
 | `gamemode` | on | pausieren, solange eine andere App einen ganzen Bildschirm bedeckt (und kein Terminal auf einem zweiten Bildschirm zu sehen ist) |
 | `pause-hidden` | on | pausieren, solange kein Ghostty-Fenster zu sehen ist (minimiert, ausgeblendet, anderer Schreibtisch) |
+| `still-below` | 20 | *(nur Mac)* unter diesem Akkustand (in %, auch beim Laden) laufen keine Animationen: statt des Shaders steht ein ruhiges Koi-Bild im Hintergrund. Ab dem Wert schwimmen die Tiere wieder; `0` = nie |
 | `language` | auto | `auto` = wie macOS |
 
 Tastatur: Ctrl+R (Verlauf), Ctrl+T (Dateien suchen), → übernimmt den grauen Vorschlag.
@@ -177,6 +178,9 @@ Was das heißt:
 - Die Tiere sind verschieden teuer (bei 10 Bildern pro Sekunde, über der Grundlast):
   Schmetterling und Kranich +13, Qualle und Libelle +17, Krabbe +18, Frosch +20, **Koi +34**
   Prozentpunkte. Halbe `density` senkt den Koi auf +22.
+- Seit 1.3.0 rechnet der Shader weniger (die Tabelle und die Werte oben sind älter). GPU-Zeit pro
+  Sekunde in einem Fenster, in dem Claude arbeitet, über der Grundlast ohne Hintergrund: Koi
+  451 → 267 ms, Frosch 320 → 245 ms, Krabbe 278 → 212 ms. Das Standbild bei wenig Akku: rund 15 ms.
 - `smooth` lastet diese Grafik immer aus: schon das bloße Neuzeichnen in voller Bildrate ohne
   Tiere kostet hier 67–70 %. Auf älteren Intel-MacBooks also **`animals set motion eco`**; wer
   es noch leichter will: `animals set density 0.35` oder die Koi aus der Rotation nehmen
@@ -186,7 +190,8 @@ Was das heißt:
 | Teil | Kosten |
 |---|---|
 | Tiere pausiert / aus | nichts – der Shader ist dann ganz abgeschaltet |
-| Hintergrundaufgabe | einmal pro Minute `animals tick`, wenige Millisekunden; solange pausiert ist, schaut sie alle zwei Sekunden nach, ob der Grund noch besteht. Bei `animals off` ist sie entladen. |
+| Standbild bei wenig Akku (`still-below`) | kein Shader; Ghostty zeichnet ein fertiges Bild als Textur |
+| Hintergrundaufgabe | einmal pro Minute und beim Anmelden `animals tick`, wenige Millisekunden; solange pausiert ist, schaut sie alle zwei Sekunden nach, ob der Grund noch besteht (bei wenig Akku nur einmal pro Minute). Bei `animals off` ist sie entladen. |
 | Prompt | ein Start von `starship` pro Eingabezeile; die Verbrauchszahlen liest zsh selbst aus zwei kleinen Dateien, ohne ein Programm zu starten |
 | Statuszeile | ein Start von `animals statusline` pro Aktualisierung (etwa 60 ms auf dem Intel-MacBook) |
 
@@ -194,7 +199,7 @@ Was das heißt:
 
 Erster Schritt: **`animals doctor`**.
 
-**Keine Tiere** – `animals` zeigt den Status und, falls pausiert, den Grund. Auf Akku wird
+**Keine Tiere** – `animals` zeigt den Status und, falls pausiert, den Grund. Steht ein ruhiges Koi-Bild da, ist der Akku unter 20 % (`animals set still-below 0` schaltet das ab). Auf Akku wird
 pausiert (`animals set pause-battery off`). Ghostty muss Version 1.4 oder neuer sein. Lädt der
 Shader nicht, steht der Grund in Ghosttys Log:
 `log show --last 1m --predicate 'process == "ghostty"' | grep -i shader`.
@@ -231,6 +236,7 @@ uninstall.command / uninstall.sh   Deinstaller
 files/
   animals-core.glsl       der Shader (alle 7 Tiere), GLSL-Zwilling von animals-core.hlsl
   glyphs.glsl             die ASCII-Zeichen als Bitmaps
+  koi-still.png           das Standbild für wenig Akku (Quelle: ../tools/koi-still.glsl)
   make_glyphs.swift       erzeugt glyphs.glsl neu (nur nötig, wenn du Zeichen änderst)
   shell.zsh               wird von ~/.zshrc geladen: Befehl `animals`, Prompt, Tools, Tab-Vervollständigung
   starship.toml           Aufbau und Farben des Prompts

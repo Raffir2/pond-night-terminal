@@ -48,6 +48,7 @@ let defs: [Def] = [
     Def(name: "gamemode", key: "gamemode", kind: .bool, def: .bool(true), effect: .watch, help: "pause while a game / fullscreen app is in front"),
     Def(name: "pause-hidden", key: "pauseHidden", kind: .bool, def: .bool(true), effect: .watch, help: "pause while no terminal window is on screen"),
     Def(name: "pause-battery", key: "pauseBattery", kind: .bool, def: .bool(true), effect: .watch, help: "pause while the Mac runs on battery"),
+    Def(name: "still-below", key: "stillBelow", kind: .num(min: 0, max: 100), def: .num(20), effect: .watch, help: "below this battery percentage: a still koi picture instead of the animals (0 = never)"),
     Def(name: "pause-idle", key: "pauseIdle", kind: .num(min: 0, max: 1440), def: .num(0), effect: .watch, help: "pause after this many minutes without input (0 = never)"),
     Def(name: "prompt-git", key: "promptGit", kind: .choice(["full", "branch", "off"]), def: .text("full"), effect: .prompt, help: "git in the prompt: full = branch + status, branch = faster, off = fastest"),
     Def(name: "prompt-time", key: "promptTime", kind: .bool, def: .bool(true), effect: .prompt, help: "show the clock in the prompt"),
@@ -198,12 +199,24 @@ struct State: Codable {
     }
 
     var showing: Bool { enabled && !autoPaused }
+
+    /// What belongs behind the text right now.
+    var backdrop: Backdrop {
+        if showing { return .animals }
+        return enabled && pauseReason == lowBatteryReason ? .picture : .plain
+    }
 }
+
+enum Backdrop { case animals, picture, plain }
+
+/// Pause reason of `still-below`: the only pause that shows a picture instead of nothing.
+let lowBatteryReason = "low-battery"
+let koiIndex = 1
 
 /// What the prompt needs, as plain `key=value` lines: shell.zsh reads this without starting a program.
 func writeShellState(_ state: State, _ config: Config) {
     let lines = [
-        "animal=\(state.enabled ? state.animal : 1)",
+        "animal=\(state.enabled && state.backdrop != .picture ? state.animal : koiIndex)",
         "warn=\(number(config.num("warn")))",
         "hot=\(number(config.num("hot")))",
         "usagePrompt=\(config.bool("usage-prompt") ? 1 : 0)",

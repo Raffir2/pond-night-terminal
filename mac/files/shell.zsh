@@ -118,7 +118,7 @@ if (( $+commands[starship] )); then
     # your prompt variant is rebuilt when the shipped starship.toml is newer (after an update or an edit)
     [[ -e "$POND_ROOT/starship.user.toml" && "$POND_ROOT/starship.toml" -nt "$POND_ROOT/starship.user.toml" ]] && animals prompt-refresh
     export STARSHIP_CONFIG="$POND_ROOT/starship.toml"
-    eval "$(starship init zsh)"
+    eval "$(starship init zsh --print-full-init)"   # the short form would only start starship a second time
     autoload -Uz add-zsh-hook
     add-zsh-hook precmd _pond_precmd   # after starship's hook: it has read the exit status by then
 fi
@@ -175,7 +175,7 @@ unset _pond_dir
 _animals() {
     local -a names=(butterfly koi jellyfish dragonfly frog crane crab)
     local -a settings=(intensity density speed text-halo motion scale rotation rotation-order rotate-minutes gamemode pause-hidden
-        pause-battery pause-idle prompt-git prompt-time usage-prompt warn hot statusline notify notify-sound notify-usage language)
+        pause-battery still-below pause-idle prompt-git prompt-time usage-prompt warn hot statusline notify notify-sound notify-usage language)
     if (( CURRENT == 2 )); then
         compadd on off rotate next config set reset preset snooze doctor update version help $names
     elif (( CURRENT == 3 )); then
@@ -200,13 +200,20 @@ _animals() {
             text-halo) compadd 0 0.5 0.9 1 ;;
             rotate-minutes) compadd 5 15 30 60 ;;
             pause-idle) compadd 0 5 10 30 ;;
+            still-below) compadd 0 10 20 30 50 ;;
             warn) compadd 50 60 70 ;;
             hot) compadd 80 85 90 ;;
             *) compadd on off ;;
         esac
     fi
 }
-if ! (( $+functions[compdef] )); then autoload -Uz compinit && compinit -i; fi
+if ! (( $+functions[compdef] )); then
+    # the full check of all completion files takes a while: once a day is enough, otherwise use its result
+    autoload -Uz compinit
+    _pond_dump=(${ZDOTDIR:-$HOME}/.zcompdump(Nmh-24))
+    if (( $#_pond_dump )); then compinit -C; else compinit -i && touch "${ZDOTDIR:-$HOME}/.zcompdump"; fi
+    unset _pond_dump
+fi
 compdef _animals animals
 
 # -- your own additions --------------------------------------------------------------------

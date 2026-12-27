@@ -74,7 +74,14 @@ enum Ghostty {
         return String(cString: shell).hasSuffix("/zsh")
     }
 
-    static func writeConf(shader: URL?, config: Config) throws {
+    /// The still picture as Ghostty's own background image: drawn as a plain texture, no shader at all.
+    /// Not with --no-look: the picture has the dark Pond Night background.
+    static func pictureLines() -> [String] {
+        guard exists(Paths.stillPicture) else { return [] }
+        return ["background-image = \(Paths.stillPicture.path)", "background-image-fit = cover", "background-image-position = bottom-right"]
+    }
+
+    static func writeConf(shader: URL?, picture: Bool = false, config: Config) throws {
         let options = InstallOptions.load()
         let head = ["# Written by `animals` (Pond Night Terminal). Do not edit: it is rewritten on every change.",
                     "# Your own settings belong in \(userConfig.path)."]
@@ -83,7 +90,7 @@ enum Ghostty {
         let shellLines = options.keepShell || loginShellIsZsh ? [] : ["command = /bin/zsh"]
         let animate = config.text("motion") == "smooth" ? "true" : "false"
         let shaderLines = shader.map { ["custom-shader = \($0.path)", "custom-shader-animation = \(animate)"] } ?? []
-        try writeText(Paths.ghosttyConf, (head + lookLines + shellLines + shaderLines).joined(separator: "\n") + "\n")
+        try writeText(Paths.ghosttyConf, (head + lookLines + shellLines + shaderLines + (picture && !options.noLook ? pictureLines() : [])).joined(separator: "\n") + "\n")
     }
 
     static var pids: [Int32] {
@@ -131,9 +138,12 @@ enum Shader {
 }
 
 /// Brings Ghostty in line with state + settings; returns the state to save.
-func apply(_ state: State, _ config: Config) throws -> State {
-    guard state.showing else {
-        try Ghostty.writeConf(shader: nil, config: config)
+/// The one place that starts the shader, so also the one that keeps it from starting on a low battery.
+func apply(_ wanted: State, _ config: Config) throws -> State {
+    let isTooLow = wanted.backdrop == .animals && isBatteryLow(config)
+    let state = isTooLow ? wanted.with { $0.autoPaused = true; $0.pauseReason = lowBatteryReason } : wanted
+    guard state.backdrop == .animals else {
+        try Ghostty.writeConf(shader: nil, picture: state.backdrop == .picture, config: config)
         Ghostty.reload()
         return state
     }

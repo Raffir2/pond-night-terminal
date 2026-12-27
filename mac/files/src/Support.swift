@@ -19,6 +19,7 @@ enum Paths {
     static let versionFile = root.appendingPathComponent("VERSION")
     static let starshipToml = root.appendingPathComponent("starship.toml")
     static let starshipUserToml = root.appendingPathComponent("starship.user.toml")
+    static let stillPicture = root.appendingPathComponent("koi-still.png")   // shown on a low battery
     static let shellSnippet = root.appendingPathComponent("shell.zsh")
     static let claudeDir: URL = {
         if let dir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty { return URL(fileURLWithPath: dir) }

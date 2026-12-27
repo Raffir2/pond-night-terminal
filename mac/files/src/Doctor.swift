@@ -18,6 +18,10 @@ func doctor(_ state: State, _ config: Config) {
     let conf = readText(Paths.ghosttyConf) ?? ""
     let shader = conf.components(separatedBy: "\n").first { $0.hasPrefix("custom-shader = ") }.map { String($0.dropFirst("custom-shader = ".count)) }
     if !state.enabled { note("animals are off (animals on)") }
+    else if state.backdrop == .picture {
+        if exists(Paths.stillPicture) { ok("battery below \(config.shown("still-below")) %: still picture instead of the animals") }
+        else { bad("the still picture is missing: \(Paths.stillPicture.path)", "run the installer again") }
+    }
     else if state.autoPaused { note("animals are paused right now (\(state.pauseReason))") }
     else if let file = shader {
         if FileManager.default.fileExists(atPath: file) { ok("shader: \(URL(fileURLWithPath: file).lastPathComponent) (\(animalNames[state.animal]), motion \(config.text("motion")), scale \(number(Shader.scale(config))))") }

@@ -22,7 +22,7 @@ let helpText = """
 """
 
 let pauseWords = ["game": "game / fullscreen app in front", "hidden": "no terminal window on screen",
-                  "battery": "on battery", "idle": "you are away"]
+                  "battery": "on battery", lowBatteryReason: "battery low, still koi picture", "idle": "you are away"]
 
 func statusLines(_ state: State, _ config: Config) -> [String] {
     let mode = !state.enabled ? "off" : state.mode == "rotate" ? "rotating every \(config.shown("rotate-minutes")) min" : "fixed"
@@ -30,11 +30,13 @@ func statusLines(_ state: State, _ config: Config) -> [String] {
     let paused = state.enabled && state.autoPaused ? " (paused: \(why))" : ""
     let hint = config.text("motion") == "smooth" ? " (redrawn every frame while Ghostty is in front; \"animals set motion eco\" costs next to nothing)" : ""
     let idle = config.num("pause-idle") > 0 ? "\(config.shown("pause-idle")) min" : "off"
+    let still = config.num("still-below") > 0 ? "below \(config.shown("still-below")) % battery" : "off"
     let task = !Task.installed ? "not installed" : Task.loaded ? "running" : "resting (nothing to watch)"
     return [
         "animals: \(mode), now showing \(animalNames[state.animal])\(paused)",
         "  motion: \(config.text("motion"))\(hint)",
         "  pauses: fullscreen apps \(config.shown("gamemode")) | hidden \(config.shown("pause-hidden")) | battery \(config.shown("pause-battery")) | idle \(idle)",
+        "  still picture: \(still)",
         "  background task: \(task)",
         "  commands: on | off | rotate | next | snooze <min> | config | set <name> <value> | reset [<name>] | preset <name> | doctor | update | help",
         "  animals:  \(animalNames.joined(separator: " | "))",
@@ -73,9 +75,10 @@ func updatePromptConfig(_ config: Config) {
 func tick(_ state: State, _ config: Config, watch: Bool) throws -> State {
     guard state.enabled else { return state }
     var reason = pauseReason(state, config)
+    // a battery fills slowly: the next round in a minute is soon enough, no need to keep looking
     if watch && state.autoPaused {
         let end = now() + 52
-        while !reason.isEmpty && now() < end { Thread.sleep(forTimeInterval: 2); reason = pauseReason(state, config) }
+        while !reason.isEmpty && reason != lowBatteryReason && now() < end { Thread.sleep(forTimeInterval: 2); reason = pauseReason(state, config) }
     }
     if !reason.isEmpty && !state.autoPaused {
         return try saved(try apply(state.with { $0.autoPaused = true; $0.pauseReason = reason }, config), config)
@@ -84,7 +87,9 @@ func tick(_ state: State, _ config: Config, watch: Bool) throws -> State {
         return try saved(try apply(state.with { $0.autoPaused = false; $0.pauseReason = ""; $0.snoozeUntil = 0 }, config), config)
     }
     if state.autoPaused {   // e.g. the snooze ended while the window was hidden
-        return state.pauseReason == reason ? state : try saved(state.with { $0.pauseReason = reason }, config)
+        if state.pauseReason == reason { return state }
+        let changed = state.with { $0.pauseReason = reason }
+        return try saved(changed.backdrop == state.backdrop ? changed : try apply(changed, config), config)
     }
     // rotation: when due, but never while you are typing
     guard state.mode == "rotate", now() - state.lastSwitch >= config.num("rotate-minutes") * 60 - 30, Probe.idleSeconds() >= 30 else { return state }
@@ -100,7 +105,7 @@ func saved(_ state: State, _ config: Config) throws -> State {
     return state
 }
 
-/// Show the animals again as chosen (clears pauses), apply, save, report.
+/// Show the animals again as chosen (clears pauses; a low battery still means the picture), apply, save, report.
 func switchTo(_ state: State, _ config: Config, _ change: (inout State) -> Void) throws {
     let wanted = state.with { $0.enabled = true; $0.autoPaused = false; $0.pauseReason = ""; $0.snoozeUntil = 0; change(&$0) }
     let done = try saved(try apply(wanted, config), config)
